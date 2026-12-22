@@ -6,6 +6,8 @@ mod lifecycle;
 mod refs;
 mod remote;
 mod secrets;
+mod server;
+mod token;
 mod workflow;
 mod working;
 

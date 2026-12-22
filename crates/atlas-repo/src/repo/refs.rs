@@ -22,6 +22,45 @@ impl Repository {
         Ok(())
     }
 
+    pub fn has_branch(&self, name: &str) -> Result<bool, Error> {
+        Ok(self.index.get_ref(name)?.is_some())
+    }
+
+    pub fn set_branch_meta(
+        &mut self,
+        name: &str,
+        visibility: Option<&str>,
+        protect: bool,
+        fast_forward_only: bool,
+    ) -> Result<(), Error> {
+        self.ensure_ref_meta(name)?;
+        let (current_visibility, write_scopes, write_principals, flags) = self
+            .index
+            .get_ref_meta(name)?
+            .ok_or_else(|| Error::Message(format!("missing ref metadata for {name}")))?;
+        let visibility = if let Some(scope) = visibility {
+            crate::access::resolve_scope(&self.access.state, scope)?.to_string()
+        } else {
+            current_visibility
+        };
+        let mut flags = RefFlags::from_bits(flags)?;
+        if protect {
+            flags.protected = true;
+        }
+        if fast_forward_only {
+            flags.fast_forward_only = true;
+        }
+        self.index.set_ref_meta(
+            name,
+            &visibility,
+            &write_scopes,
+            &write_principals,
+            flags.bits(),
+        )?;
+        self.record_op("branch")?;
+        Ok(())
+    }
+
     pub(crate) fn ensure_ref_meta(&self, name: &str) -> Result<(), Error> {
         if self.index.get_ref_meta(name)?.is_some() {
             return Ok(());

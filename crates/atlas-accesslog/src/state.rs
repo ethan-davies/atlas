@@ -49,6 +49,13 @@ pub struct HistoryCutState {
     pub mode: u8,
 }
 
+#[derive(Clone, Debug)]
+pub struct ScheduleState {
+    pub scope_id: ScopeId,
+    pub time: i64,
+    pub publisher: PrincipalId,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct AccessState {
     pub admins: Vec<PrincipalId>,
@@ -61,6 +68,7 @@ pub struct AccessState {
     pub rescopes: BTreeMap<Commitment, RescopeState>,
     pub rekeyed_blobs: BTreeMap<BlobId, ScopeId>,
     pub history_cuts: Vec<HistoryCutState>,
+    pub schedules: Vec<ScheduleState>,
     pub tip: [u8; 32],
     pub next_seq: u64,
 }
@@ -116,6 +124,16 @@ impl AccessState {
             .get(&commitment)
             .map(|rescope| rescope.to_scope)
             .unwrap_or(original)
+    }
+
+    pub fn can_read_scope(&self, scope_id: ScopeId, principal: PrincipalId) -> bool {
+        let Ok(scope) = self.scope(scope_id) else {
+            return false;
+        };
+        if scope.deleted {
+            return false;
+        }
+        scope.is_published() || self.has_grant(scope_id, principal)
     }
 
     pub fn has_grant(&self, scope_id: ScopeId, principal: PrincipalId) -> bool {
@@ -305,7 +323,7 @@ impl AccessState {
                 epoch,
                 key,
             } => {
-                self.require_admin(entry.author)?;
+                self.require_publish(entry.author, *scope_id, entry.time)?;
                 let key: [u8; 32] = key
                     .as_slice()
                     .try_into()
@@ -314,11 +332,28 @@ impl AccessState {
                     .scopes
                     .get_mut(scope_id)
                     .ok_or_else(|| Error::UnknownScope(scope_id.to_string()))?;
+                let current_epoch = scope.epoch;
                 scope.published_keys.insert(*epoch, key);
+                if *epoch == current_epoch {
+                    self.schedules
+                        .retain(|schedule| schedule.scope_id != *scope_id);
+                }
             }
-            EntryBody::SchedulePublish { scope_id, .. } => {
+            EntryBody::SchedulePublish {
+                scope_id,
+                time,
+                publisher,
+            } => {
                 self.require_admin(entry.author)?;
                 self.scope(*scope_id)?;
+                self.principal(*publisher)?;
+                self.schedules
+                    .retain(|schedule| schedule.scope_id != *scope_id);
+                self.schedules.push(ScheduleState {
+                    scope_id: *scope_id,
+                    time: *time,
+                    publisher: *publisher,
+                });
             }
             EntryBody::DeleteScope { scope_id } => {
                 self.require_admin(entry.author)?;
@@ -407,6 +442,23 @@ impl AccessState {
         } else {
             Err(Error::Unauthorized)
         }
+    }
+
+    fn require_publish(
+        &self,
+        author: PrincipalId,
+        scope_id: ScopeId,
+        time: i64,
+    ) -> Result<(), Error> {
+        if self.is_admin(author) {
+            return Ok(());
+        }
+        if self.schedules.iter().any(|schedule| {
+            schedule.scope_id == scope_id && schedule.publisher == author && time >= schedule.time
+        }) {
+            return Ok(());
+        }
+        Err(Error::Unauthorized)
     }
 }
 

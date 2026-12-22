@@ -119,6 +119,28 @@ impl Repository {
         Ok(())
     }
 
+    pub fn schedule_publish(
+        &mut self,
+        scope: &str,
+        time: i64,
+        publisher: &str,
+    ) -> Result<(), Error> {
+        let scope_id = resolve_scope(&self.access.state, scope)?;
+        let publisher =
+            atlas_core::PrincipalId::from_bytes(crate::config::parse_id::<32>(publisher)?);
+        self.access.append(
+            self.keys_principal.id,
+            &self.keys_principal.secret,
+            EntryBody::SchedulePublish {
+                scope_id,
+                time,
+                publisher,
+            },
+        )?;
+        self.record_op("scope schedule")?;
+        Ok(())
+    }
+
     pub fn rescope_layer(&mut self, commitment: &str, target: &str) -> Result<(), Error> {
         let bytes = hex::decode(commitment)
             .map_err(|_| Error::Message(format!("invalid commitment {commitment}")))?;

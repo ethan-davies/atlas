@@ -21,7 +21,9 @@ use crate::view::ViewTree;
 
 impl Repository {
     pub fn remote_add(&mut self, name: &str, url: &str) -> Result<(), Error> {
-        parse_remote_url(url).map_err(|err| Error::Message(err.to_string()))?;
+        if !super::server::is_server_remote(url) {
+            parse_remote_url(url).map_err(|err| Error::Message(err.to_string()))?;
+        }
         self.config
             .remotes
             .insert(name.into(), RemoteConfig { url: url.into() });
@@ -90,16 +92,28 @@ impl Repository {
         index.set_meta("wc_tree", &hex::encode(empty_tree))?;
         index.set_meta("wc_scopes", "{}")?;
 
-        let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
-        apply_remote_snapshot(
-            dest,
-            &store,
-            &index,
-            remote.as_ref(),
-            "origin",
-            principal.id,
-            &principal.wrapping_secret,
-        )?;
+        if super::server::is_server_remote(url) {
+            super::server::clone_server(
+                url,
+                dest,
+                &store,
+                &index,
+                principal.id,
+                &principal.secret,
+                &principal.wrapping_secret,
+            )?;
+        } else {
+            let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
+            apply_remote_snapshot(
+                dest,
+                &store,
+                &index,
+                remote.as_ref(),
+                "origin",
+                principal.id,
+                &principal.wrapping_secret,
+            )?;
+        }
         let mut repo = Repository::open(dest)?;
         if repo.index.get_ref(DEFAULT_BRANCH)?.flatten().is_some() {
             repo.checkout(DEFAULT_BRANCH)?;
@@ -130,6 +144,9 @@ impl Repository {
 }
 
 fn fetch_into(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), Error> {
+    if super::server::is_server_remote(url) {
+        return super::server::fetch_server(repo, remote_name, url);
+    }
     let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
     apply_remote_snapshot(
         &repo.root,
@@ -276,6 +293,9 @@ fn apply_remote_snapshot(
 }
 
 fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), Error> {
+    if super::server::is_server_remote(url) {
+        return super::server::push_server(repo, url);
+    }
     let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
     let _lock = match parse_remote_url(url).map_err(|err| Error::Message(err.to_string()))? {
         RemoteUrl::Folder(path) => Some(

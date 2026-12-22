@@ -15,6 +15,7 @@ path = "src/main.rs"
 atlas-git.workspace = true
 atlas-repo.workspace = true
 clap.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

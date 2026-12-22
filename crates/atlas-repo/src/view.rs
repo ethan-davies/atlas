@@ -124,12 +124,6 @@ pub fn open_commit_layers(
 ) -> Result<Vec<(ScopeId, atlas_core::Commitment, atlas_core::LayerPlain)>, Error> {
     let mut opened = Vec::new();
     for layer_ref in &commit.layers {
-        if !store.has_layer(layer_ref.commitment)? {
-            return Err(Error::Verify(format!(
-                "missing layer {}",
-                layer_ref.commitment
-            )));
-        }
         if access
             .scopes
             .get(&layer_ref.scope_id)
@@ -151,6 +145,12 @@ pub fn open_commit_layers(
         else {
             continue;
         };
+        if !store.has_layer(layer_ref.commitment)? {
+            return Err(Error::Verify(format!(
+                "missing layer {}",
+                layer_ref.commitment
+            )));
+        }
         let sealed = store.get_layer(layer_ref.commitment)?;
         if scope_keys.epoch_key_for(sealed.epoch).is_none() {
             continue;

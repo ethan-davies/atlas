@@ -229,3 +229,106 @@ fn broken_chain_is_rejected() {
     next.sign(&secret).unwrap();
     assert!(verify_and_replay(&[genesis, next]).is_err());
 }
+
+#[test]
+fn scheduled_publisher_can_publish_when_due() {
+    let (secret, founder) = founder();
+    let publisher_secret = SigningSecret::from_bytes([9u8; 32]);
+    let publisher_public = verifying_key(&publisher_secret);
+    let (_, publisher_wrapping) = wrapping_keys(&publisher_secret).unwrap();
+    let publisher = PrincipalRecord {
+        id: principal_id(publisher_public.as_bytes()),
+        verifying_key: publisher_public.as_bytes().to_vec(),
+        wrapping_key: publisher_wrapping.as_bytes().to_vec(),
+    };
+
+    let mut genesis = AccessEntry::unsigned(
+        0,
+        [0u8; 32],
+        1,
+        founder.id,
+        EntryBody::Genesis {
+            admins: vec![founder.id],
+            quorum: 1,
+            founder: founder.clone(),
+        },
+    );
+    genesis.sign(&secret).unwrap();
+    let mut entries = vec![genesis];
+    let mut state = verify_and_replay(&entries).unwrap();
+
+    let add = sign_next(
+        &state,
+        founder.id,
+        &secret,
+        2,
+        EntryBody::AddPrincipal {
+            principal: publisher.clone(),
+        },
+    )
+    .unwrap();
+    state.apply(&add).unwrap();
+    entries.push(add);
+
+    let scope_id = atlas_core::ScopeId::from_bytes([4u8; 16]);
+    let create = sign_next(
+        &state,
+        founder.id,
+        &secret,
+        3,
+        EntryBody::CreateScope {
+            scope_id,
+            label: "embargo".into(),
+            epoch_key: None,
+        },
+    )
+    .unwrap();
+    state.apply(&create).unwrap();
+    entries.push(create);
+
+    let schedule = sign_next(
+        &state,
+        founder.id,
+        &secret,
+        4,
+        EntryBody::SchedulePublish {
+            scope_id,
+            time: 10,
+            publisher: publisher.id,
+        },
+    )
+    .unwrap();
+    state.apply(&schedule).unwrap();
+    entries.push(schedule);
+
+    let early = sign_next(
+        &state,
+        publisher.id,
+        &publisher_secret,
+        9,
+        EntryBody::Publish {
+            scope_id,
+            epoch: 1,
+            key: vec![7u8; 32],
+        },
+    )
+    .unwrap();
+    assert!(state.clone().apply(&early).is_err());
+
+    let publish = sign_next(
+        &state,
+        publisher.id,
+        &publisher_secret,
+        10,
+        EntryBody::Publish {
+            scope_id,
+            epoch: 1,
+            key: vec![7u8; 32],
+        },
+    )
+    .unwrap();
+    entries.push(publish);
+    let state = verify_and_replay(&entries).unwrap();
+    assert!(state.scope(scope_id).unwrap().is_published());
+    assert!(state.schedules.is_empty());
+}

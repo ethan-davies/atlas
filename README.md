@@ -2,7 +2,7 @@
 
 Atlas is a distributed version control system with content-level access control.
 
-This repository contains the object format, a local repository, dumb-storage remotes, and the `atlas` CLI.
+This repository contains the object format, a local repository, dumb-storage remotes, the `atlas` CLI, and the `atlasd` server.
 
 ## Layout
 
@@ -14,6 +14,10 @@ This repository contains the object format, a local repository, dumb-storage rem
 - `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
 - `crates/atlas-remote` — folder, SSH, and object-store remotes
 - `crates/atlas-git` — Git import and deterministic view export
+- `crates/atlas-api` — versioned public API schema
+- `crates/atlas-proto` — wire protocol client
+- `crates/atlas-server` — embeddable server library
+- `crates/atlasd` — `atlasd` server binary
 - `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
@@ -52,7 +56,16 @@ cargo run -p atlas-cli -- secrets set prod/db_url postgres://local
 cargo run -p atlas-cli -- run --secrets prod -- printenv DB_URL
 cargo run -p atlas-cli -- git import ../some-git-repo
 cargo run -p atlas-cli -- git export --view public ../exported-git
+cargo run -p atlasd -- serve --data ./atlasd-data --listen 127.0.0.1:7420
+cargo run -p atlasd -- serve --data ./atlasd-data --tls-cert ./cert.pem --tls-key ./key.pem
+cargo run -p atlasd -- admin --data ./atlasd-data principal
+cargo run -p atlas-cli -- remote add origin atlas://127.0.0.1:7420/demo
+cargo run -p atlas-cli -- scope schedule embargo-CVE --at 1893456000 --publisher <server-principal>
+cargo run -p atlas-cli -- token create --scopes public --write
+cargo run -p atlasd -- backup --data ./atlasd-data --out ./atlasd-backup
 ```
+
+The server is trusted with keys for scopes that have a scheduled publish until that publish runs.
 
 ## Test
 

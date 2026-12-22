@@ -11,5 +11,6 @@ pub use log::{
     append_entry, decode_log, encode_log, read_log, sign_next, verify_and_replay, write_log,
 };
 pub use state::{
-    AccessState, GrantState, HistoryCutState, RescopeState, ScopeState, validate_principal,
+    AccessState, GrantState, HistoryCutState, RescopeState, ScheduleState, ScopeState,
+    validate_principal,
 };

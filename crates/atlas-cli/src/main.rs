@@ -12,6 +12,7 @@ use cmd::principal::PrincipalCommand;
 use cmd::remote::RemoteCommand;
 use cmd::scope::ScopeCommand;
 use cmd::secrets::SecretsCommand;
+use cmd::token::TokenCommand;
 use print::{print_bisect, print_blame, print_diff, print_log, print_status};
 
 #[derive(Parser)]
@@ -53,6 +54,12 @@ enum Command {
     },
     Branch {
         name: Option<String>,
+        #[arg(long)]
+        visibility: Option<String>,
+        #[arg(long)]
+        protect: bool,
+        #[arg(long)]
+        fast_forward_only: bool,
     },
     Checkout {
         branch: String,
@@ -127,6 +134,10 @@ enum Command {
     Git {
         #[command(subcommand)]
         command: GitCommand,
+    },
+    Token {
+        #[command(subcommand)]
+        command: TokenCommand,
     },
 }
 
@@ -213,11 +224,31 @@ fn run() -> Result<(), String> {
             println!("renamed {from} -> {to}");
             Ok(())
         }
-        Command::Branch { name } => {
+        Command::Branch {
+            name,
+            visibility,
+            protect,
+            fast_forward_only,
+        } => {
             let mut repo = open_repo()?;
             if let Some(name) = name {
-                repo.create_branch(&name).map_err(|err| err.to_string())?;
-                println!("created branch {name}");
+                if repo.has_branch(&name).map_err(|err| err.to_string())? {
+                    repo.set_branch_meta(&name, visibility.as_deref(), protect, fast_forward_only)
+                        .map_err(|err| err.to_string())?;
+                    println!("updated branch {name}");
+                } else {
+                    repo.create_branch(&name).map_err(|err| err.to_string())?;
+                    if visibility.is_some() || protect || fast_forward_only {
+                        repo.set_branch_meta(
+                            &name,
+                            visibility.as_deref(),
+                            protect,
+                            fast_forward_only,
+                        )
+                        .map_err(|err| err.to_string())?;
+                    }
+                    println!("created branch {name}");
+                }
             } else {
                 for branch in repo.branches().map_err(|err| err.to_string())? {
                     let marker = if branch.current { "*" } else { " " };
@@ -389,6 +420,10 @@ fn run() -> Result<(), String> {
                 .map_err(|err| err.to_string())?;
             println!("pushed");
             Ok(())
+        }
+        Command::Token { command } => {
+            let repo = open_repo()?;
+            cmd::token::run(&repo, command)
         }
         Command::Git { command } => {
             let cwd = env::current_dir().map_err(|err| err.to_string())?;

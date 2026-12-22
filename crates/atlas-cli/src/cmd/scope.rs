@@ -33,6 +33,13 @@ pub enum ScopeCommand {
         #[arg(long, default_value = "full")]
         cut: String,
     },
+    Schedule {
+        scope: String,
+        #[arg(long)]
+        at: i64,
+        #[arg(long)]
+        publisher: String,
+    },
     Rescope {
         #[arg(long)]
         from: Option<String>,
@@ -127,6 +134,16 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
             repo.publish_scope(&scope, &cut)
                 .map_err(|err| err.to_string())?;
             println!("published {scope}");
+            Ok(())
+        }
+        ScopeCommand::Schedule {
+            scope,
+            at,
+            publisher,
+        } => {
+            repo.schedule_publish(&scope, at, &publisher)
+                .map_err(|err| err.to_string())?;
+            println!("scheduled publish of {scope} at {at}");
             Ok(())
         }
         ScopeCommand::Rescope { from, layer, to } => {

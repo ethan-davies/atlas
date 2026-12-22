@@ -69,6 +69,7 @@ pub enum EntryBody {
     SchedulePublish {
         scope_id: ScopeId,
         time: i64,
+        publisher: PrincipalId,
     },
     DeleteScope {
         scope_id: ScopeId,
@@ -178,6 +179,9 @@ struct BodyWire {
     #[cbor(key = 21)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     member: Option<PrincipalId>,
+    #[cbor(key = 22)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    publisher: Option<PrincipalId>,
 }
 
 impl From<&EntryBody> for BodyWire {
@@ -205,6 +209,7 @@ impl From<&EntryBody> for BodyWire {
             commit_id: None,
             mode: None,
             member: None,
+            publisher: None,
         };
         match body {
             EntryBody::Genesis {
@@ -280,10 +285,15 @@ impl From<&EntryBody> for BodyWire {
                 wire.epoch = Some(*epoch);
                 wire.key = Some(key.clone());
             }
-            EntryBody::SchedulePublish { scope_id, time } => {
+            EntryBody::SchedulePublish {
+                scope_id,
+                time,
+                publisher,
+            } => {
                 wire.kind = 9;
                 wire.scope_id = Some(*scope_id);
                 wire.time = Some(*time);
+                wire.publisher = Some(*publisher);
             }
             EntryBody::DeleteScope { scope_id } => {
                 wire.kind = 10;
@@ -385,6 +395,7 @@ impl TryFrom<BodyWire> for EntryBody {
             9 => Ok(Self::SchedulePublish {
                 scope_id: req(wire.scope_id, "scope id")?,
                 time: req(wire.time, "publish time")?,
+                publisher: req(wire.publisher, "publisher")?,
             }),
             10 => Ok(Self::DeleteScope {
                 scope_id: req(wire.scope_id, "scope id")?,

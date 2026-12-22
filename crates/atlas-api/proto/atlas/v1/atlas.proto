@@ -1,0 +1,242 @@
+syntax = "proto3";
+
+package atlas.v1;
+
+service Atlas {
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Challenge(ChallengeRequest) returns (ChallengeResponse);
+  rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
+  rpc ExchangeToken(ExchangeTokenRequest) returns (AuthenticateResponse);
+  rpc Refresh(RefreshRequest) returns (AuthenticateResponse);
+  rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+  rpc ListRefs(ListRefsRequest) returns (ListRefsResponse);
+  rpc Fetch(FetchRequest) returns (FetchResponse);
+  rpc Push(PushRequest) returns (PushResponse);
+  rpc SyncAccessLog(SyncAccessLogRequest) returns (SyncAccessLogResponse);
+  rpc Publish(PublishRequest) returns (PublishResponse);
+  rpc SchedulePublish(SchedulePublishRequest) returns (SchedulePublishResponse);
+  rpc Subscribe(SubscribeRequest) returns (stream Event);
+  rpc RegisterWebhook(RegisterWebhookRequest) returns (RegisterWebhookResponse);
+  rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse);
+  rpc AuditLog(AuditLogRequest) returns (AuditLogResponse);
+  rpc Backup(BackupRequest) returns (BackupResponse);
+  rpc ServerPrincipal(ServerPrincipalRequest) returns (ServerPrincipalResponse);
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1;
+}
+
+message ChallengeRequest {
+  string repo = 1;
+  bytes principal_id = 2;
+}
+
+message ChallengeResponse {
+  bytes nonce = 1;
+}
+
+message AuthenticateRequest {
+  string repo = 1;
+  bytes principal_id = 2;
+  bytes nonce = 3;
+  bytes signature = 4;
+  bytes verifying_key = 5;
+}
+
+message AuthenticateResponse {
+  bytes session = 1;
+  int64 expiry = 2;
+  bytes principal_id = 3;
+}
+
+message ExchangeTokenRequest {
+  string repo = 1;
+  bytes token = 2;
+}
+
+message RefreshRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message RevokeSessionRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message RevokeSessionResponse {}
+
+message ListRefsRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message RefRecord {
+  string name = 1;
+  bytes reference = 2;
+  bytes reflog = 3;
+}
+
+message ListRefsResponse {
+  repeated RefRecord refs = 1;
+}
+
+message FetchRequest {
+  string repo = 1;
+  bytes session = 2;
+  repeated bytes wants = 3;
+  repeated bytes haves = 4;
+  repeated bytes blobs = 5;
+}
+
+message BlobRecord {
+  bytes id = 1;
+  bytes data = 2;
+}
+
+message LayerRecord {
+  bytes commitment = 1;
+  bytes data = 2;
+}
+
+message FetchResponse {
+  repeated bytes commits = 1;
+  repeated LayerRecord layers = 2;
+  repeated BlobRecord blobs = 3;
+  bytes access_log = 4;
+  bytes policy = 5;
+  bytes secrets = 6;
+}
+
+message PushRef {
+  string name = 1;
+  bytes reference = 2;
+  bytes reflog = 3;
+}
+
+message PushRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes access_log = 3;
+  bytes policy = 4;
+  repeated bytes commits = 5;
+  repeated LayerRecord layers = 6;
+  repeated BlobRecord blobs = 7;
+  repeated PushRef refs = 8;
+  bytes secrets = 9;
+  string idempotency_key = 10;
+}
+
+message PushResponse {
+  bool ok = 1;
+}
+
+message SyncAccessLogRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message SyncAccessLogResponse {
+  bytes access_log = 1;
+  bytes policy = 2;
+}
+
+message PublishRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes scope_id = 3;
+  string cut = 4;
+}
+
+message PublishResponse {
+  bytes access_log = 1;
+}
+
+message SchedulePublishRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes scope_id = 3;
+  int64 time = 4;
+  bytes publisher = 5;
+}
+
+message SchedulePublishResponse {
+  bytes access_log = 1;
+}
+
+message SubscribeRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message Event {
+  string id = 1;
+  string kind = 2;
+  string repo = 3;
+  bytes payload = 4;
+  int64 time = 5;
+}
+
+message RegisterWebhookRequest {
+  string repo = 1;
+  bytes session = 2;
+  string url = 3;
+  bytes secret = 4;
+}
+
+message RegisterWebhookResponse {
+  string id = 1;
+}
+
+message ListWebhooksRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message WebhookRecord {
+  string id = 1;
+  string url = 2;
+}
+
+message ListWebhooksResponse {
+  repeated WebhookRecord webhooks = 1;
+}
+
+message AuditLogRequest {
+  string repo = 1;
+  bytes session = 2;
+  string cursor = 3;
+  uint32 limit = 4;
+}
+
+message AuditEntry {
+  int64 time = 1;
+  bytes principal_id = 2;
+  string action = 3;
+  string detail = 4;
+}
+
+message AuditLogResponse {
+  repeated AuditEntry entries = 1;
+  string next_cursor = 2;
+}
+
+message BackupRequest {
+  bytes session = 1;
+  string destination = 2;
+}
+
+message BackupResponse {
+  string path = 1;
+}
+
+message ServerPrincipalRequest {}
+
+message ServerPrincipalResponse {
+  bytes principal_id = 1;
+  bytes verifying_key = 2;
+  bytes wrapping_key = 3;
+}

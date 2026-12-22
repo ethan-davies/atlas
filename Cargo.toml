@@ -10,6 +10,10 @@ members = [
     "crates/atlas-remote",
     "crates/atlas-repo",
     "crates/atlas-git",
+    "crates/atlas-api",
+    "crates/atlas-proto",
+    "crates/atlas-server",
+    "crates/atlasd",
     "crates/atlas-cli",
     "crates/atlas-testkit",
 ]
@@ -24,13 +28,16 @@ publish = false
 
 [workspace.dependencies]
 atlas-accesslog = { path = "crates/atlas-accesslog" }
+atlas-api = { path = "crates/atlas-api" }
 atlas-core = { path = "crates/atlas-core" }
 atlas-crypto = { path = "crates/atlas-crypto" }
 atlas-diff = { path = "crates/atlas-diff" }
 atlas-git = { path = "crates/atlas-git" }
 atlas-policy = { path = "crates/atlas-policy" }
+atlas-proto = { path = "crates/atlas-proto" }
 atlas-remote = { path = "crates/atlas-remote" }
 atlas-repo = { path = "crates/atlas-repo" }
+atlas-server = { path = "crates/atlas-server" }
 atlas-store = { path = "crates/atlas-store" }
 atlas-testkit = { path = "crates/atlas-testkit" }
 base64 = "0.22"
@@ -57,8 +64,17 @@ serde_bytes = "0.11"
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
 toml = "0.8"
+tonic = { version = "0.14", features = ["tls-ring"] }
+tonic-prost = "0.14"
+prost = "0.14"
+protox = "0.9"
+tonic-prost-build = "0.14"
+axum = "0.8"
+hmac = "0.12"
+tracing = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1", features = ["derive"] }
 
