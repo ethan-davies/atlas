@@ -14,6 +14,9 @@ pub fn list(
     session: &Session,
     identity: &crate::identity::ServerIdentity,
 ) -> Result<Vec<String>, Error> {
+    if !allows_secrets(session) {
+        return Ok(Vec::new());
+    }
     let keys = view_keys(state, session, identity)?;
     let meta = state
         .scope_by_label("meta")
@@ -43,7 +46,7 @@ pub fn rotate(
     name: &str,
     value: &[u8],
 ) -> Result<(), Error> {
-    if !session.can_write() {
+    if !session.can_write() || !allows_secrets(session) {
         return Err(Error::NotFound);
     }
     let keys = view_keys(state, session, identity)?;
@@ -77,6 +80,9 @@ pub fn render(
     identity: &crate::identity::ServerIdentity,
     name: &str,
 ) -> Result<Vec<u8>, Error> {
+    if !allows_secrets(session) {
+        return Err(Error::NotFound);
+    }
     let keys = view_keys(state, session, identity)?;
     let meta = state
         .scope_by_label("meta")
@@ -91,4 +97,12 @@ pub fn render(
     }
     let scope_keys = keys.get(&scope).ok_or(Error::NotFound)?;
     get_blob(&repo.store, scope, scope_keys, parse_blob(&record.blob)?).map_err(|_| Error::NotFound)
+}
+
+fn allows_secrets(session: &Session) -> bool {
+    session
+        .token
+        .as_ref()
+        .map(|token| token.secrets)
+        .unwrap_or(true)
 }

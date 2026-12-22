@@ -99,7 +99,7 @@ Every object starts with key `0` as `version = 1`.
 | 5 | author |
 | 6 | time (Unix seconds) |
 | 7 | message |
-| 8 | provenance |
+| 8 | provenance (`{0: agent, 1: model, 2: session, 3: tool_calls_digest}`) |
 | 9 | signature (64 bytes) |
 
 ### Scope

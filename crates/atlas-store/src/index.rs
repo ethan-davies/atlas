@@ -38,6 +38,8 @@ impl Index {
         conn.execute_batch(
             "
             PRAGMA foreign_keys = ON;
+            PRAGMA journal_mode = WAL;
+            PRAGMA busy_timeout = 5000;
             CREATE TABLE IF NOT EXISTS meta (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -179,6 +181,12 @@ impl Index {
             refs.insert(name, target);
         }
         Ok(refs)
+    }
+
+    pub fn delete_ref(&self, name: &str) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM refs WHERE name = ?1", params![name])?;
+        Ok(())
     }
 
     pub fn replace_refs(&self, refs: &BTreeMap<String, Option<CommitId>>) -> Result<(), Error> {

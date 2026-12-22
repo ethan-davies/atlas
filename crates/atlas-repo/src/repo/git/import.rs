@@ -14,20 +14,20 @@ use crate::view::ViewTree;
 
 impl Repository {
     pub fn git_commit_for_sha(&self, git_sha: &str) -> Result<Option<CommitId>, Error> {
-        Ok(self.index.git_commit_for_sha(git_sha)?)
+        Ok(self.db().git_commit_for_sha(git_sha)?)
     }
 
     pub fn git_sha_for_commit(&self, commit_id: CommitId) -> Result<Option<String>, Error> {
-        Ok(self.index.git_sha_for_commit(&commit_id.to_string())?)
+        Ok(self.db().git_sha_for_commit(&commit_id.to_string())?)
     }
 
     pub fn prepare_git_import(&mut self, mapping: &ImportMapping) -> Result<(), Error> {
         let has_commits = self
-            .index
+            .refs()
             .list_refs()?
             .into_values()
             .any(|target| target.is_some());
-        if has_commits && !self.index.has_git_import()? {
+        if has_commits && !self.db().has_git_import()? {
             return Err(Error::Message(
                 "git import requires an empty repository or an existing git mapping".into(),
             ));
@@ -63,13 +63,13 @@ impl Repository {
         commit: &GitImportCommit,
         mapping: &ImportMapping,
     ) -> Result<CommitId, Error> {
-        if let Some(existing) = self.index.git_commit_for_sha(&commit.git_sha)? {
+        if let Some(existing) = self.db().git_commit_for_sha(&commit.git_sha)? {
             return Ok(existing);
         }
         let mut parents = Vec::new();
         for parent in &commit.parents {
             let id = self
-                .index
+                .db()
                 .git_commit_for_sha(parent)?
                 .ok_or_else(|| Error::Message(format!("missing mapped parent {parent}")))?;
             parents.push(id);
@@ -97,7 +97,7 @@ impl Repository {
             allow_empty: true,
             provenance: None,
         })?;
-        self.index.put_git_import(
+        self.db().put_git_import(
             &commit.git_sha,
             &id.to_string(),
             &commit.tree_sha,
@@ -118,8 +118,8 @@ impl Repository {
                 .index
                 .git_commit_for_sha(sha)?
                 .ok_or_else(|| Error::CommitNotFound(sha.clone()))?;
-            if self.index.get_ref(name)?.is_none() {
-                self.index.set_ref(name, None)?;
+            if self.refs().get_ref(name)?.is_none() {
+                self.refs().set_ref(name, None)?;
             }
             self.update_ref(name, Some(id))?;
         }
@@ -130,13 +130,13 @@ impl Repository {
                 .index
                 .git_commit_for_sha(sha)?
                 .ok_or_else(|| Error::CommitNotFound(sha.clone()))?;
-            if self.index.get_ref(&ref_name)?.is_none() {
-                self.index.set_ref(&ref_name, None)?;
+            if self.refs().get_ref(&ref_name)?.is_none() {
+                self.refs().set_ref(&ref_name, None)?;
             }
             self.update_ref(&ref_name, Some(id))?;
             let visibility = self.ref_visibility(&ref_name)?;
             let write = self.ref_write_audience(&ref_name)?;
-            self.index.set_ref_meta(
+            self.refs().set_ref_meta(
                 &ref_name,
                 &visibility.to_string(),
                 &write
@@ -161,13 +161,13 @@ impl Repository {
             )?;
         }
         let branch = choose_head_branch(refs, head)?;
-        if self.index.get_ref(&branch)?.flatten().is_none() {
+        if self.refs().get_ref(&branch)?.flatten().is_none() {
             return Err(Error::Message("imported repository has no commits".into()));
         }
         self.index.set_meta("head_branch", &branch)?;
         self.index.delete_meta("detached_head")?;
         let target = self
-            .index
+            .refs()
             .get_ref(&branch)?
             .flatten()
             .ok_or_else(|| Error::Message(format!("branch {branch} has no commits")))?;

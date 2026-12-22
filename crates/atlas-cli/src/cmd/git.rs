@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use atlas_git::{ImportMapping, ImportOptions};
 use atlas_repo::Repository;
 use clap::Subcommand;
+use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum GitCommand {
@@ -20,7 +21,7 @@ pub enum GitCommand {
     },
 }
 
-pub fn run(repo: &mut Repository, command: GitCommand) -> Result<(), String> {
+pub fn run(repo: &mut Repository, command: GitCommand, json_mode: bool) -> Result<(), String> {
     match command {
         GitCommand::Import { source, scope, map } => {
             if scope.is_some() && map.is_some() {
@@ -35,9 +36,21 @@ pub fn run(repo: &mut Repository, command: GitCommand) -> Result<(), String> {
             };
             let report = atlas_git::import(repo, &source, &ImportOptions { mapping })
                 .map_err(|err| err.to_string())?;
-            println!(
-                "imported {} commits, {} branches, {} tags",
-                report.commits, report.branches, report.tags
+            crate::output::emit(
+                json_mode,
+                json!({
+                    "ok": true,
+                    "command": "git.import",
+                    "commits": report.commits,
+                    "branches": report.branches,
+                    "tags": report.tags,
+                }),
+                || {
+                    println!(
+                        "imported {} commits, {} branches, {} tags",
+                        report.commits, report.branches, report.tags
+                    );
+                },
             );
             Ok(())
         }
@@ -45,7 +58,16 @@ pub fn run(repo: &mut Repository, command: GitCommand) -> Result<(), String> {
             let view = atlas_git::parse_export_view(repo, &view).map_err(|err| err.to_string())?;
             let report = atlas_git::export(repo, PathBuf::from(dir).as_path(), &view)
                 .map_err(|err| err.to_string())?;
-            println!("exported {} commits, {} refs", report.commits, report.refs);
+            crate::output::emit(
+                json_mode,
+                json!({
+                    "ok": true,
+                    "command": "git.export",
+                    "commits": report.commits,
+                    "refs": report.refs,
+                }),
+                || println!("exported {} commits, {} refs", report.commits, report.refs),
+            );
             Ok(())
         }
     }

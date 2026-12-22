@@ -191,6 +191,7 @@ dependencies = [
  "atlas-repo",
  "clap",
  "hex",
+ "serde_json",
  "tempfile",
 ]
 

@@ -60,4 +60,6 @@ pub enum Error {
     },
     #[error("conflict at {0}")]
     Conflict(String),
+    #[error("{0}")]
+    Unauthorized(String),
 }

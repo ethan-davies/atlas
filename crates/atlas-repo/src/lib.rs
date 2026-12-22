@@ -24,6 +24,7 @@ pub mod sync;
 pub mod tree;
 pub mod verify;
 pub mod view;
+pub mod workspace;
 
 pub use atlas_diff::{ChangeKind, PathChange};
 pub use bisect::BisectStatus;
@@ -31,7 +32,9 @@ pub use blame::BlameLine;
 pub use error::Error;
 pub use repo::{
     BranchInfo, ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit,
-    GroupInfo, ImportMapping, LogEntry, OpInfo, PrincipalInfo, PullCommentInfo, PullCreate,
-    PullRequestInfo, RemoteInfo, Repository, ScopeInfo, Status,
+    GroupInfo, ImportMapping, LogEntry, OpInfo, OpenOptions, PrincipalInfo, PullCommentInfo,
+    PullCreate, PullRequestInfo, RemoteInfo, Repository, ScopeInfo, Status, TokenCreate, TokenInfo,
+    WorkspaceAdd, WorkspaceInfo,
 };
 pub use verify::VerifyReport;
+pub use workspace::CheckoutMode;

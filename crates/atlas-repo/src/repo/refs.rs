@@ -1,17 +1,19 @@
 use atlas_core::{CommitId, RefFlags, ScopeId, WriteAudience};
 
-use super::{ATLAS_DIR, Repository};
+use super::Repository;
 use crate::error::Error;
 use crate::reflog::append_local_ref_update;
 
 impl Repository {
     pub(crate) fn update_ref(&mut self, name: &str, target: Option<CommitId>) -> Result<(), Error> {
-        let old = self.index.get_ref(name)?.flatten();
-        self.index.set_ref(name, target)?;
+        self.require_ref(name)?;
+        let old = self.refs().get_ref(name)?.flatten();
+        self.refs().set_ref(name, target)?;
         self.ensure_ref_meta(name)?;
+        self.remember_owned_ref(name)?;
         if old != target && (old.is_some() || target.is_some()) {
             append_local_ref_update(
-                &self.root.join(ATLAS_DIR),
+                &self.atlas_dir(),
                 name,
                 old,
                 target,
@@ -23,7 +25,7 @@ impl Repository {
     }
 
     pub fn has_branch(&self, name: &str) -> Result<bool, Error> {
-        Ok(self.index.get_ref(name)?.is_some())
+        Ok(self.refs().get_ref(name)?.is_some())
     }
 
     pub fn set_branch_meta(
@@ -35,7 +37,7 @@ impl Repository {
     ) -> Result<(), Error> {
         self.ensure_ref_meta(name)?;
         let (current_visibility, write_scopes, write_principals, flags) = self
-            .index
+            .refs()
             .get_ref_meta(name)?
             .ok_or_else(|| Error::Message(format!("missing ref metadata for {name}")))?;
         let visibility = if let Some(scope) = visibility {
@@ -50,7 +52,7 @@ impl Repository {
         if fast_forward_only {
             flags.fast_forward_only = true;
         }
-        self.index.set_ref_meta(
+        self.refs().set_ref_meta(
             name,
             &visibility,
             &write_scopes,
@@ -62,11 +64,11 @@ impl Repository {
     }
 
     pub(crate) fn ensure_ref_meta(&self, name: &str) -> Result<(), Error> {
-        if self.index.get_ref_meta(name)?.is_some() {
+        if self.refs().get_ref_meta(name)?.is_some() {
             return Ok(());
         }
         let meta = self.access.state.scope_by_label("meta")?.id;
-        self.index.set_ref_meta(
+        self.refs().set_ref_meta(
             name,
             &meta.to_string(),
             &meta.to_string(),
@@ -85,7 +87,7 @@ impl Repository {
     pub(crate) fn ref_write_audience(&self, name: &str) -> Result<WriteAudience, Error> {
         self.ensure_ref_meta(name)?;
         let (_, scopes, principals, _) = self
-            .index
+            .refs()
             .get_ref_meta(name)?
             .ok_or_else(|| Error::Message(format!("missing ref metadata for {name}")))?;
         Ok(WriteAudience {
@@ -97,7 +99,7 @@ impl Repository {
     pub(crate) fn ref_flags(&self, name: &str) -> Result<RefFlags, Error> {
         self.ensure_ref_meta(name)?;
         let (_, _, _, flags) = self
-            .index
+            .refs()
             .get_ref_meta(name)?
             .ok_or_else(|| Error::Message(format!("missing ref metadata for {name}")))?;
         RefFlags::from_bits(flags).map_err(Error::from)
@@ -106,7 +108,7 @@ impl Repository {
     pub(crate) fn ref_visibility(&self, name: &str) -> Result<ScopeId, Error> {
         self.ensure_ref_meta(name)?;
         let (visibility, _, _, _) = self
-            .index
+            .refs()
             .get_ref_meta(name)?
             .ok_or_else(|| Error::Message(format!("missing ref metadata for {name}")))?;
         let bytes = hex::decode(&visibility)
@@ -115,14 +117,14 @@ impl Repository {
     }
 
     pub(crate) fn reconcile_ref_logs(&mut self) -> Result<(), Error> {
-        let refs = self.index.list_refs()?;
+        let refs = self.refs().list_refs()?;
         for (name, target) in refs {
-            let path = crate::reflog::reflog_path(&self.root.join(ATLAS_DIR), &name);
+            let path = crate::reflog::reflog_path(&self.atlas_dir(), &name);
             let entries = crate::reflog::read_reflog(&path)?;
             let logged = entries.last().and_then(|entry| entry.new);
             if logged != target && (logged.is_some() || target.is_some()) {
                 append_local_ref_update(
-                    &self.root.join(ATLAS_DIR),
+                    &self.atlas_dir(),
                     &name,
                     logged,
                     target,

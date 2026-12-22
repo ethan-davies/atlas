@@ -19,6 +19,7 @@ impl Repository {
     pub fn snapshot(&mut self) -> Result<bool, Error> {
         let previous = self.current_view()?;
         let scanned = scan_working_copy(&self.root, &previous.entries, &self.pending_renames()?)?;
+        let scanned = self.filter_scanned(scanned);
         let mut next = view_from_scan(
             &self.store,
             &self.access.state,
@@ -28,6 +29,7 @@ impl Repository {
             true,
             Some(&previous),
         )?;
+        self.carry_unchecked(&previous, &mut next);
         self.carry_conflicts(&previous, &mut next, &scanned)?;
         if next.entries == previous.entries && next.conflicts == previous.conflicts {
             self.write_wc(&next)?;
@@ -57,6 +59,7 @@ impl Repository {
         };
         let scanned =
             scan_working_copy(&self.root, &parent_view.entries, &self.pending_renames()?)?;
+        let scanned = self.filter_scanned(scanned);
         let mut next = view_from_scan(
             &self.store,
             &self.access.state,
@@ -66,8 +69,10 @@ impl Repository {
             true,
             Some(&parent_view),
         )?;
+        self.carry_unchecked(&parent_view, &mut next);
         if let Some(label) = scope {
             let scope_id = resolve_scope(&self.access.state, label)?;
+            self.require_scope(scope_id)?;
             apply_scope_override(
                 &self.store,
                 &self.scope_keys,
@@ -101,7 +106,7 @@ impl Repository {
             reuse: None,
             time: None,
             allow_empty: false,
-            provenance: None,
+            provenance: self.commit_provenance(),
         })?;
         self.index.delete_meta("detached_head")?;
         let branch = self.head_branch()?;
@@ -176,6 +181,7 @@ impl Repository {
                 change_id: commit.change_id,
                 time: commit.time,
                 message: commit.message,
+                provenance: commit.provenance,
             });
         }
         Ok(entries)
@@ -208,7 +214,7 @@ impl Repository {
     pub fn branches(&self) -> Result<Vec<BranchInfo>, Error> {
         let current = self.head_branch()?;
         Ok(self
-            .index
+            .refs()
             .list_refs()?
             .into_iter()
             .map(|(name, target)| BranchInfo {
@@ -222,21 +228,24 @@ impl Repository {
     pub fn create_branch(&mut self, name: &str) -> Result<(), Error> {
         self.prepare_mutation()?;
         validate_branch_name(name)?;
-        if self.index.get_ref(name)?.is_some() {
+        self.require_ref(name)?;
+        if self.refs().get_ref(name)?.is_some() {
             return Err(Error::BranchExists(name.into()));
         }
         let head = self.head_commit()?.ok_or_else(|| {
             Error::Message("cannot create a branch before the first commit".into())
         })?;
         self.update_ref(name, Some(head))?;
+        self.remember_owned_ref(name)?;
         self.record_op("branch")?;
         Ok(())
     }
 
     pub fn checkout(&mut self, name: &str) -> Result<(), Error> {
         self.prepare_mutation()?;
+        self.require_ref(name)?;
         let target = self
-            .index
+            .refs()
             .get_ref(name)?
             .ok_or_else(|| Error::BranchNotFound(name.into()))?
             .ok_or_else(|| Error::Message(format!("branch {name} has no commits")))?;
@@ -245,6 +254,7 @@ impl Repository {
         self.materialize_view(&current, &target_view)?;
         self.index.set_meta("head_branch", name)?;
         self.index.delete_meta("detached_head")?;
+        self.remember_owned_ref(name)?;
         self.start_pending(&target_view)?;
         self.record_op("checkout")?;
         Ok(())

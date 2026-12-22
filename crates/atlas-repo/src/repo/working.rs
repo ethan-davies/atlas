@@ -45,7 +45,7 @@ impl Repository {
                 reuse: None,
                 time: None,
                 allow_empty: false,
-                provenance: None,
+                provenance: self.commit_provenance(),
             })?;
             self.index.set_meta("pending_commit", &id.to_string())?;
         }
@@ -153,6 +153,7 @@ impl Repository {
     pub(crate) fn working_view(&self) -> Result<ViewTree, Error> {
         let previous = self.current_view()?;
         let scanned = scan_working_copy(&self.root, &previous.entries, &self.pending_renames()?)?;
+        let scanned = self.filter_scanned(scanned);
         let mut view = view_from_scan(
             &self.store,
             &self.access.state,
@@ -162,8 +163,40 @@ impl Repository {
             false,
             Some(&previous),
         )?;
+        self.carry_unchecked(&previous, &mut view);
         self.carry_conflicts(&previous, &mut view, &scanned)?;
         Ok(view)
+    }
+
+    pub(crate) fn filter_scanned(
+        &self,
+        files: Vec<crate::scan::ScannedFile>,
+    ) -> Vec<crate::scan::ScannedFile> {
+        files
+            .into_iter()
+            .filter(|file| self.path_scanned(&file.path))
+            .collect()
+    }
+
+    pub(crate) fn carry_unchecked(&self, previous: &ViewTree, next: &mut ViewTree) {
+        for entry in &previous.entries {
+            let present = next.entries.iter().any(|item| item.path == entry.path);
+            if !self.checkout.carries_missing(&entry.path, present) {
+                continue;
+            }
+            if next
+                .entries
+                .iter()
+                .any(|item| item.path == entry.path || item.file_id == entry.file_id)
+            {
+                continue;
+            }
+            next.entries.push(entry.clone());
+            if let Some(scope) = previous.scopes.get(&entry.path) {
+                next.scopes.insert(entry.path.clone(), *scope);
+            }
+        }
+        next.entries.sort_by(|a, b| a.path.cmp(&b.path));
     }
 
     pub(crate) fn carry_conflicts(
@@ -234,7 +267,19 @@ impl Repository {
         current: &ViewTree,
         target: &ViewTree,
     ) -> Result<(), Error> {
-        materialize(&self.root, &current.entries, &target.entries, |entry| {
+        let current_entries: Vec<_> = current
+            .entries
+            .iter()
+            .filter(|entry| self.path_materialized(&entry.path))
+            .cloned()
+            .collect();
+        let target_entries: Vec<_> = target
+            .entries
+            .iter()
+            .filter(|entry| self.path_materialized(&entry.path))
+            .cloned()
+            .collect();
+        materialize(&self.root, &current_entries, &target_entries, |entry| {
             if let Some(conflict) = target.conflicts.get(&entry.path) {
                 return crate::conflict::render_conflict(conflict, |side| {
                     self.conflict_side_bytes(side)

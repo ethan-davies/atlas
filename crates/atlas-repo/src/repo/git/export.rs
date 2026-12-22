@@ -18,7 +18,7 @@ impl Repository {
         view_key: &str,
         git_sha: &str,
     ) -> Result<Option<CommitId>, Error> {
-        Ok(self.index.git_export_commit(view_key, git_sha)?)
+        Ok(self.db().git_export_commit(view_key, git_sha)?)
     }
 
     pub fn record_git_export(
@@ -27,14 +27,14 @@ impl Repository {
         commit_id: CommitId,
         git_sha: &str,
     ) -> Result<(), Error> {
-        self.index
+        self.db()
             .put_git_export(view_key, &commit_id.to_string(), git_sha)?;
         Ok(())
     }
 
     pub fn export_git_snapshot(&self, view: &ExportView) -> Result<GitExportSnapshot, Error> {
         let (view_key, keys, cache_principal) = self.export_keys(view)?;
-        let refs = self.index.list_refs()?;
+        let refs = self.refs().list_refs()?;
         let roots: Vec<_> = refs.values().copied().flatten().collect();
         let mut visible_tips: BTreeMap<CommitId, Vec<CommitId>> = BTreeMap::new();
         let mut commits = Vec::new();
@@ -55,7 +55,7 @@ impl Repository {
                 id,
             )?;
             let files = files_from_view(self, &tree, &keys, &mut blob_cache)?;
-            let imported = self.index.git_import_for_commit(&id.to_string())?;
+            let imported = self.db().git_import_for_commit(&id.to_string())?;
             commits.push(GitExportCommit {
                 commit_id: id,
                 parents: parent_tips,

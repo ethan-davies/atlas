@@ -5,8 +5,8 @@ use atlas_accesslog::EntryBody;
 use atlas_core::{Commit, CommitId, FORMAT_VERSION, LayerRef, ScopeId, commit_id};
 use atlas_crypto::sign;
 
-use super::{ATLAS_DIR, Repository};
-use crate::access::{resolve_scope, unwrap_scope_keys};
+use super::Repository;
+use crate::access::resolve_scope;
 use crate::error::Error;
 use crate::lifecycle::{
     collect_commits, current_grants, layers_for_scope, parse_cut, reseal_scope_layer,
@@ -213,7 +213,7 @@ impl Repository {
             )?;
             mapping.insert(old_id.to_string(), new_id.to_string());
         }
-        for (name, target) in self.index.list_refs()? {
+        for (name, target) in self.refs().list_refs()? {
             if let Some(id) = target
                 && let Some(mapped) = mapping.get(&id.to_string())
             {
@@ -223,7 +223,7 @@ impl Repository {
             }
         }
         fs::write(
-            self.root.join(ATLAS_DIR).join("split.map"),
+            self.atlas_dir().join("split.map"),
             serde_json::to_vec_pretty(&mapping)?,
         )?;
         self.refresh_keys_and_view()?;
@@ -245,7 +245,7 @@ impl Repository {
                 &self.access.state,
                 &self.scope_keys,
                 self.keys_principal.id,
-                &self.index,
+                self.refs(),
                 scope_id,
             )?
         {
@@ -490,7 +490,7 @@ impl Repository {
     }
 
     fn all_commits(&self) -> Result<Vec<CommitId>, Error> {
-        let mut roots: Vec<_> = self.index.list_refs()?.into_values().flatten().collect();
+        let mut roots: Vec<_> = self.refs().list_refs()?.into_values().flatten().collect();
         if let Some(pending) = self.index.get_meta("pending_commit")? {
             let bytes = hex::decode(&pending)
                 .map_err(|_| Error::Message("invalid pending commit".into()))?;
@@ -502,11 +502,7 @@ impl Repository {
     }
 
     pub(crate) fn refresh_keys_and_view(&mut self) -> Result<(), Error> {
-        self.scope_keys = unwrap_scope_keys(
-            &self.access.state,
-            self.keys_principal.id,
-            &self.keys_principal.wrapping_secret,
-        )?;
+        self.reload_scope_keys()?;
         self.index.clear_view_cache()?;
         let current = self.current_view()?;
         let target = match self.head_commit()? {

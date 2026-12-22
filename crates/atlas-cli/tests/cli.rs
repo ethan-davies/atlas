@@ -16,6 +16,14 @@ fn write(root: &Path, path: &str, contents: &str) {
     fs::write(root.join(path), contents).unwrap();
 }
 
+fn fail_output(output: &std::process::Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
 #[test]
 fn everyday_workflow() {
     let dir = tempdir().unwrap();
@@ -274,4 +282,99 @@ fn pull_request_create_review_and_merge() {
     let shown = atlas(root, &["pr", "show", &id]);
     assert!(shown.status.success());
     assert!(String::from_utf8_lossy(&shown.stdout).contains("merged"));
+}
+
+#[test]
+fn json_status_and_agent_workspace() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    assert!(atlas(root, &["init"]).status.success());
+    write(
+        root,
+        ".atlas/policy.toml",
+        r#"
+[[rule]]
+match = "README.md"
+scope = "public"
+
+[defaults]
+unmatched = "restricted"
+"#,
+    );
+    write(root, "README.md", "hello\n");
+    assert!(atlas(root, &["commit", "-m", "initial"]).status.success());
+
+    let status = atlas(root, &["--json", "status"]);
+    assert!(status.status.success(), "{}", fail_output(&status));
+    let value: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["command"], "status");
+    assert_eq!(value["branch"], "main");
+
+    let token = atlas(
+        root,
+        &[
+            "--json",
+            "token",
+            "create",
+            "--scopes",
+            "public",
+            "--write",
+            "--session",
+            "cli-agent",
+            "--refs",
+            "agent",
+        ],
+    );
+    assert!(token.status.success(), "{}", fail_output(&token));
+    let token_json: serde_json::Value = serde_json::from_slice(&token.stdout).unwrap();
+    let token_hex = token_json["token"].as_str().unwrap();
+
+    let workspace = atlas(
+        root,
+        &[
+            "workspace",
+            "add",
+            "agent",
+            "--sparse",
+            "README.md",
+            "--bind-token",
+            token_hex,
+        ],
+    );
+    assert!(workspace.status.success(), "{}", fail_output(&workspace));
+    let ws = root.join(".atlas").join("workspaces").join("agent");
+    write(&ws, "README.md", "from agent\n");
+    let commit = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .current_dir(&ws)
+        .args([
+            "--json",
+            "--agent",
+            "cli-agent",
+            "--model",
+            "test",
+            "commit",
+            "-m",
+            "agent commit",
+        ])
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{}", fail_output(&commit));
+    let log = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .current_dir(&ws)
+        .args(["--json", "log"])
+        .output()
+        .unwrap();
+    assert!(log.status.success());
+    let log_json: serde_json::Value = serde_json::from_slice(&log.stdout).unwrap();
+    assert_eq!(log_json["commits"][0]["message"], "agent commit");
+    assert_eq!(log_json["commits"][0]["provenance"]["agent"], "cli-agent");
+    assert_eq!(log_json["commits"][0]["provenance"]["session"], "cli-agent");
+
+    let undo = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .current_dir(&ws)
+        .args(["undo"])
+        .output()
+        .unwrap();
+    assert!(undo.status.success(), "{}", fail_output(&undo));
 }

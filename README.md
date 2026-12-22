@@ -22,7 +22,7 @@ This repository contains the object format, a local repository, dumb-storage rem
 - `crates/atlas-platform` — reference platform backend
 - `clients/typescript` — generated TypeScript client
 - `clients/python` — generated Python client
-- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, pull requests, and operation log
+- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, pull requests, workspaces, capability tokens, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
 - `docs/format.md` — frozen v1 object encoding
@@ -65,7 +65,9 @@ cargo run -p atlasd -- serve --data ./atlasd-data --tls-cert ./cert.pem --tls-ke
 cargo run -p atlasd -- admin --data ./atlasd-data principal
 cargo run -p atlas-cli -- remote add origin atlas://127.0.0.1:7420/demo
 cargo run -p atlas-cli -- scope schedule embargo-CVE --at 1893456000 --publisher <server-principal>
-cargo run -p atlas-cli -- token create --scopes public --write
+cargo run -p atlas-cli -- token create --scopes public --write --session agent-1 --refs 'agent/*'
+cargo run -p atlas-cli -- workspace add agent --sparse src --bind-token <token>
+cargo run -p atlas-cli -- --json --capability <token> --agent coder --model atlas status
 cargo run -p atlas-cli -- pr create --source feature --target main --title "fix" --scope pr-private --publish-on-merge
 cargo run -p atlas-cli -- pr review <id> --approve -m "lgtm"
 cargo run -p atlas-cli -- pr merge <id>

@@ -6,3 +6,4 @@ pub mod remote;
 pub mod scope;
 pub mod secrets;
 pub mod token;
+pub mod workspace;

@@ -5,10 +5,8 @@ use atlas_core::ScopeId;
 use atlas_crypto::SigningSecret;
 use atlas_policy::Policy;
 
-use super::{ATLAS_DIR, POLICY_FILE, PrincipalInfo, Repository, ScopeInfo};
-use crate::access::{
-    principal_record, resolve_scope, unwrap_scope_keys, wrap_group_key, wrap_scope_key,
-};
+use super::{POLICY_FILE, PrincipalInfo, Repository, ScopeInfo};
+use crate::access::{principal_record, resolve_scope, wrap_group_key, wrap_scope_key};
 use crate::config::parse_id;
 use crate::error::Error;
 use crate::identity::{format_principal_export, parse_principal_key};
@@ -19,8 +17,10 @@ use crate::view::ViewTree;
 
 impl Repository {
     pub fn verify(&self, deep: bool) -> Result<VerifyReport, Error> {
+        self.require_read()?;
         verify_repository(
             &self.store,
+            self.refs(),
             &self.index,
             &self.access.state,
             &self.scope_keys,
@@ -278,8 +278,7 @@ impl Repository {
         }
         let current = self.working_view()?;
         self.keys_principal = self.keyring.load_principal(id)?;
-        self.scope_keys =
-            unwrap_scope_keys(&self.access.state, id, &self.keys_principal.wrapping_secret)?;
+        self.reload_scope_keys()?;
         self.index
             .set_meta("principal_id", &self.keys_principal.id.to_string())?;
         let target = match self.head_commit()? {
@@ -303,8 +302,8 @@ impl Repository {
 
     pub fn write_policy(&mut self, bytes: &[u8]) -> Result<(), Error> {
         let policy = Policy::parse(bytes)?;
-        fs::write(self.root.join(ATLAS_DIR).join(POLICY_FILE), bytes)?;
-        crate::sync::store_policy(&self.root.join(ATLAS_DIR), bytes)?;
+        fs::write(self.atlas_dir().join(POLICY_FILE), bytes)?;
+        crate::sync::store_policy(&self.atlas_dir(), bytes)?;
         self.policy = policy;
         self.access.append(
             self.keys_principal.id,

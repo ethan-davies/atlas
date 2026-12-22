@@ -8,7 +8,7 @@ use atlas_remote::{FolderStore, RemoteStore, RemoteUrl, open_remote, parse_remot
 use atlas_store::{Index, ObjectStore};
 
 use super::{ATLAS_DIR, DEFAULT_BRANCH, POLICY_FILE, RemoteInfo, Repository};
-use crate::access::{AccessLog, unwrap_scope_keys};
+use crate::access::AccessLog;
 use crate::config::{RemoteConfig, new_config};
 use crate::error::Error;
 use crate::keyring::Keyring;
@@ -27,8 +27,7 @@ impl Repository {
         self.config
             .remotes
             .insert(name.into(), RemoteConfig { url: url.into() });
-        self.config
-            .save(&self.root.join(ATLAS_DIR).join("config.toml"))?;
+        self.config.save(&self.atlas_dir().join("config.toml"))?;
         self.record_op("remote add")?;
         Ok(())
     }
@@ -46,6 +45,7 @@ impl Repository {
     }
 
     pub fn fetch(&mut self, remote: Option<&str>) -> Result<(), Error> {
+        self.require_read()?;
         let name = self.remote_name(remote)?;
         let url = self.remote_url(&name)?;
         fetch_into(self, &name, &url)?;
@@ -54,6 +54,7 @@ impl Repository {
     }
 
     pub fn push(&mut self, remote: Option<&str>) -> Result<(), Error> {
+        self.require_write()?;
         let name = self.remote_name(remote)?;
         let url = self.remote_url(&name)?;
         push_from(self, &name, &url)?;
@@ -149,17 +150,17 @@ fn fetch_into(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(),
     }
     let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
     apply_remote_snapshot(
-        &repo.root,
+        &repo.shared_root,
         &repo.store,
-        &repo.index,
+        repo.db(),
         remote.as_ref(),
         remote_name,
         repo.keys_principal.id,
         &repo.keys_principal.wrapping_secret,
     )?;
-    repo.access = AccessLog::open(&repo.root.join(ATLAS_DIR).join("access.log"))?;
+    repo.access = AccessLog::open(&repo.atlas_dir().join("access.log"))?;
     let policy_bytes = load_policy_bytes(
-        &repo.root.join(ATLAS_DIR),
+        &repo.atlas_dir(),
         atlas_core::Commitment::from_bytes(
             repo.access
                 .state
@@ -168,12 +169,8 @@ fn fetch_into(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(),
         ),
     )?;
     repo.policy = atlas_policy::Policy::parse(&policy_bytes)?;
-    fs::write(repo.root.join(ATLAS_DIR).join(POLICY_FILE), &policy_bytes)?;
-    repo.scope_keys = unwrap_scope_keys(
-        &repo.access.state,
-        repo.keys_principal.id,
-        &repo.keys_principal.wrapping_secret,
-    )?;
+    fs::write(repo.atlas_dir().join(POLICY_FILE), &policy_bytes)?;
+    repo.reload_scope_keys()?;
     repo.index.clear_view_cache()?;
     let current = repo.current_view()?;
     let target = match repo.head_commit()? {
@@ -309,7 +306,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
     if remote.exists("access.log").unwrap_or(false) {
         let remote_log = remote.get("access.log")?;
         let remote_entries = decode_log(&remote_log)?;
-        let local_entries = read_log(&repo.root.join(ATLAS_DIR).join("access.log"))?;
+        let local_entries = read_log(&repo.atlas_dir().join("access.log"))?;
         if local_entries.len() < remote_entries.len() {
             return Err(Error::Message("fetch before push".into()));
         }
@@ -322,7 +319,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
         }
     }
 
-    let atlas_dir = repo.root.join(ATLAS_DIR);
+    let atlas_dir = repo.atlas_dir();
     let policy_ref = repo
         .access
         .state
@@ -345,7 +342,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
         remote.put("secrets.sealed", &fs::read(secrets)?)?;
     }
 
-    for (name, target) in repo.index.list_refs()? {
+    for (name, target) in repo.refs().list_refs()? {
         let Some(target) = target else {
             continue;
         };
@@ -353,7 +350,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
         if remote.exists(&format!("reflogs/{name}")).unwrap_or(false) {
             let remote_log = download_ref_log(remote.as_ref(), &name)?;
             let remote_tip = remote_log.last().map(|entry| entry.hash()).transpose()?;
-            if let Some((seq, tip, _)) = repo.index.get_ref_seen(remote_name, &name)? {
+            if let Some((seq, tip, _)) = repo.db().get_ref_seen(remote_name, &name)? {
                 let remote_seq = remote_log.last().map(|entry| entry.seq).unwrap_or(0);
                 if remote_seq != seq || remote_tip.map(hex::encode).as_deref() != Some(tip.as_str())
                 {
@@ -381,7 +378,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
             &atlas_dir,
         )?;
         let last = local_log.last().unwrap();
-        repo.index.set_ref_seen(
+        repo.db().set_ref_seen(
             remote_name,
             &name,
             last.seq,

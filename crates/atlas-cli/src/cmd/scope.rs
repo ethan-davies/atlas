@@ -1,5 +1,6 @@
 use atlas_repo::Repository;
 use clap::Subcommand;
+use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum ScopeCommand {
@@ -66,23 +67,45 @@ pub enum ScopeCommand {
     },
 }
 
-pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
+pub fn run(repo: &mut Repository, command: ScopeCommand, json_mode: bool) -> Result<(), String> {
     match command {
         ScopeCommand::List => {
-            for scope in repo.scopes().map_err(|err| err.to_string())? {
-                println!("{} {}", scope.label, scope.id);
-            }
+            let scopes = repo.scopes().map_err(|err| err.to_string())?;
+            crate::output::emit(
+                json_mode,
+                json!({
+                    "ok": true,
+                    "command": "scope.list",
+                    "scopes": scopes.iter().map(|scope| json!({
+                        "label": scope.label,
+                        "id": scope.id.to_string(),
+                    })).collect::<Vec<_>>(),
+                }),
+                || {
+                    for scope in &scopes {
+                        println!("{} {}", scope.label, scope.id);
+                    }
+                },
+            );
             Ok(())
         }
         ScopeCommand::Create { label } => {
             let id = repo.create_scope(&label).map_err(|err| err.to_string())?;
-            println!("created scope {label} {id}");
+            crate::output::emit(
+                json_mode,
+                json!({"ok": true, "command": "scope.create", "label": label, "id": id.to_string()}),
+                || println!("created scope {label} {id}"),
+            );
             Ok(())
         }
         ScopeCommand::Rename { scope, label } => {
             repo.rename_scope(&scope, &label)
                 .map_err(|err| err.to_string())?;
-            println!("renamed {scope} to {label}");
+            crate::output::emit(
+                json_mode,
+                json!({"ok": true, "command": "scope.rename", "scope": scope, "label": label}),
+                || println!("renamed {scope} to {label}"),
+            );
             Ok(())
         }
         ScopeCommand::Grant {
@@ -94,12 +117,20 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
                 (Some(principal), None) => {
                     repo.grant_scope(&scope, &principal)
                         .map_err(|err| err.to_string())?;
-                    println!("granted {scope} to {principal}");
+                    crate::output::ok(
+                        json_mode,
+                        "scope.grant",
+                        format!("granted {scope} to {principal}"),
+                    );
                 }
                 (None, Some(group)) => {
                     repo.grant_scope_group(&scope, &group)
                         .map_err(|err| err.to_string())?;
-                    println!("granted {scope} to group {group}");
+                    crate::output::ok(
+                        json_mode,
+                        "scope.grant",
+                        format!("granted {scope} to group {group}"),
+                    );
                 }
                 _ => return Err("grant requires --principal or --group".into()),
             }
@@ -114,12 +145,20 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
                 (Some(principal), None) => {
                     repo.revoke_scope(&scope, &principal)
                         .map_err(|err| err.to_string())?;
-                    println!("revoked {scope} from {principal}");
+                    crate::output::ok(
+                        json_mode,
+                        "scope.revoke",
+                        format!("revoked {scope} from {principal}"),
+                    );
                 }
                 (None, Some(group)) => {
                     repo.revoke_scope_group(&scope, &group)
                         .map_err(|err| err.to_string())?;
-                    println!("revoked {scope} from group {group}");
+                    crate::output::ok(
+                        json_mode,
+                        "scope.revoke",
+                        format!("revoked {scope} from group {group}"),
+                    );
                 }
                 _ => return Err("revoke requires --principal or --group".into()),
             }
@@ -127,13 +166,13 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
         }
         ScopeCommand::Rotate { scope } => {
             repo.rotate_scope(&scope).map_err(|err| err.to_string())?;
-            println!("rotated {scope}");
+            crate::output::ok(json_mode, "scope.rotate", format!("rotated {scope}"));
             Ok(())
         }
         ScopeCommand::Publish { scope, cut } => {
             repo.publish_scope(&scope, &cut)
                 .map_err(|err| err.to_string())?;
-            println!("published {scope}");
+            crate::output::ok(json_mode, "scope.publish", format!("published {scope}"));
             Ok(())
         }
         ScopeCommand::Schedule {
@@ -143,7 +182,11 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
         } => {
             repo.schedule_publish(&scope, at, &publisher)
                 .map_err(|err| err.to_string())?;
-            println!("scheduled publish of {scope} at {at}");
+            crate::output::ok(
+                json_mode,
+                "scope.schedule",
+                format!("scheduled publish of {scope} at {at}"),
+            );
             Ok(())
         }
         ScopeCommand::Rescope { from, layer, to } => {
@@ -156,13 +199,17 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
             } else {
                 return Err("rescope requires --from or --layer".into());
             }
-            println!("rescoped to {to}");
+            crate::output::ok(json_mode, "scope.rescope", format!("rescoped to {to}"));
             Ok(())
         }
         ScopeCommand::Merge { left, right } => {
             repo.merge_scopes(&left, &right)
                 .map_err(|err| err.to_string())?;
-            println!("merged scopes {left} and {right}");
+            crate::output::ok(
+                json_mode,
+                "scope.merge",
+                format!("merged scopes {left} and {right}"),
+            );
             Ok(())
         }
         ScopeCommand::Split {
@@ -172,13 +219,17 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
         } => {
             repo.split_scope(&scope, &prefix, &into)
                 .map_err(|err| err.to_string())?;
-            println!("split {scope} into {into}");
+            crate::output::ok(
+                json_mode,
+                "scope.split",
+                format!("split {scope} into {into}"),
+            );
             Ok(())
         }
         ScopeCommand::Delete { scope, force } => {
             repo.delete_scope(&scope, force)
                 .map_err(|err| err.to_string())?;
-            println!("deleted scope {scope}");
+            crate::output::ok(json_mode, "scope.delete", format!("deleted scope {scope}"));
             Ok(())
         }
     }

@@ -11,22 +11,28 @@ mod server;
 mod token;
 mod workflow;
 mod working;
+mod workspace;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use atlas_core::{CommitId, ScopeId};
+use atlas_core::{CommitId, Provenance, ScopeId};
 use atlas_crypto::SigningSecret;
 use atlas_policy::Policy;
-use atlas_store::{Index, ObjectStore};
+use atlas_proto::CapabilityToken;
+use atlas_store::{Index, ObjectStore, RepoState};
 
-use crate::access::{AccessLog, bootstrap_access, unwrap_scope_keys};
+use crate::access::{AccessLog, bootstrap_access};
 use crate::config::{Config, new_config, parse_id};
 use crate::error::Error;
 use crate::keyring::{Keyring, PrincipalKeys};
 use crate::rand::unix_time;
 use crate::seal::ScopeKeys;
+use crate::workspace::{
+    CheckoutMode, DEFAULT_WORKSPACE, checkout_mode, ensure_default_workspace, load_registry,
+    resolve_layout,
+};
 
 pub(crate) const ATLAS_DIR: &str = ".atlas";
 const DEFAULT_BRANCH: &str = "main";
@@ -36,6 +42,25 @@ pub use git::{
     ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit, ImportMapping,
 };
 pub use pull::{PullCommentInfo, PullCreate, PullRequestInfo};
+pub use token::TokenInfo;
+pub use workspace::{WorkspaceAdd, WorkspaceInfo};
+
+#[derive(Clone, Debug, Default)]
+pub struct TokenCreate<'a> {
+    pub scopes: &'a [String],
+    pub ref_patterns: &'a [String],
+    pub read: bool,
+    pub write: bool,
+    pub secrets: bool,
+    pub expiry: i64,
+    pub session: Option<&'a str>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OpenOptions {
+    pub token: Option<Vec<u8>>,
+    pub provenance: Option<Provenance>,
+}
 
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -51,6 +76,7 @@ pub struct LogEntry {
     pub change_id: atlas_core::ChangeId,
     pub time: i64,
     pub message: String,
+    pub provenance: Option<Provenance>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,14 +119,21 @@ pub struct RemoteInfo {
 
 pub struct Repository {
     pub(crate) root: PathBuf,
+    pub(crate) shared_root: PathBuf,
+    pub(crate) workspace: String,
+    pub(crate) linked: bool,
     pub(crate) config: Config,
     pub(crate) keys_principal: PrincipalKeys,
     pub(crate) keyring: Keyring,
     pub(crate) store: ObjectStore,
     pub(crate) index: Index,
+    pub(crate) shared_index: Option<Index>,
     pub(crate) access: AccessLog,
     pub(crate) scope_keys: BTreeMap<ScopeId, ScopeKeys>,
     pub(crate) policy: Policy,
+    pub(crate) token: Option<CapabilityToken>,
+    pub(crate) provenance: Option<Provenance>,
+    pub(crate) checkout: CheckoutMode,
 }
 
 impl Repository {
@@ -124,7 +157,6 @@ impl Repository {
         crate::sync::store_policy(&atlas_dir, Policy::default_source())?;
 
         let access = bootstrap_access(&atlas_dir.join("access.log"), &founder)?;
-        let scope_keys = unwrap_scope_keys(&access.state, founder.id, &founder.wrapping_secret)?;
 
         index.set_meta("head_branch", DEFAULT_BRANCH)?;
         index.set_meta("principal_id", &founder.id.to_string())?;
@@ -132,30 +164,47 @@ impl Repository {
         let empty_tree = store.put_tree(&[])?;
         index.set_meta("wc_tree", &hex::encode(empty_tree))?;
         index.set_meta("wc_scopes", "{}")?;
+        ensure_default_workspace(root)?;
 
-        let repo = Self {
+        let mut repo = Self {
             root: root.to_path_buf(),
+            shared_root: root.to_path_buf(),
+            workspace: DEFAULT_WORKSPACE.into(),
+            linked: false,
             config,
             keys_principal: founder,
             keyring,
             store,
             index,
+            shared_index: None,
             access,
-            scope_keys,
+            scope_keys: BTreeMap::new(),
             policy,
+            token: None,
+            provenance: None,
+            checkout: CheckoutMode::Full,
         };
+        repo.reload_scope_keys()?;
         repo.record_op("init")?;
         Ok(repo)
     }
 
     pub fn open(root: &Path) -> Result<Self, Error> {
-        let atlas_dir = root.join(ATLAS_DIR);
-        if !atlas_dir.is_dir() {
-            return Err(Error::NotARepository);
-        }
+        Self::open_with(root, OpenOptions::default())
+    }
+
+    pub fn open_with(root: &Path, options: OpenOptions) -> Result<Self, Error> {
+        let layout = resolve_layout(root)?;
+        let atlas_dir = layout.shared_root.join(ATLAS_DIR);
+        let local_atlas = layout.work_root.join(ATLAS_DIR);
         let config = Config::load(&atlas_dir.join("config.toml"))?;
         let keyring = Keyring::open(&atlas_dir.join("keyring"))?;
-        let index = Index::open(&atlas_dir.join("index.sqlite"))?;
+        let index = Index::open(&local_atlas.join("index.sqlite"))?;
+        let shared_index = if layout.linked {
+            Some(Index::open(&atlas_dir.join("index.sqlite"))?)
+        } else {
+            None
+        };
         let principal = match index.get_meta("principal_id")? {
             Some(hex) => atlas_core::PrincipalId::from_bytes(parse_id::<32>(&hex)?),
             None => config.principal_id()?,
@@ -164,19 +213,48 @@ impl Repository {
         let store = ObjectStore::open(&atlas_dir)?;
         let access = AccessLog::open(&atlas_dir.join("access.log"))?;
         let policy = Policy::parse(&fs::read(atlas_dir.join(POLICY_FILE))?)?;
-        let scope_keys =
-            unwrap_scope_keys(&access.state, principal, &keys_principal.wrapping_secret)?;
-        Ok(Self {
-            root: root.to_path_buf(),
+        let registry = load_registry(&layout.shared_root)?;
+        let record = registry
+            .workspace
+            .iter()
+            .find(|item| item.name == layout.workspace);
+        let checkout = checkout_mode(record);
+        let mut repo = Self {
+            root: layout.work_root,
+            shared_root: layout.shared_root,
+            workspace: layout.workspace,
+            linked: layout.linked,
             config,
             keys_principal,
             keyring,
             store,
             index,
+            shared_index,
             access,
-            scope_keys,
+            scope_keys: BTreeMap::new(),
             policy,
-        })
+            token: None,
+            provenance: options.provenance,
+            checkout,
+        };
+        repo.reload_scope_keys()?;
+        if let Some(bytes) = options.token {
+            repo.apply_token_bytes(&bytes)?;
+        } else if let Some(bytes) = repo.bound_token_bytes()? {
+            repo.apply_token_bytes(&bytes)?;
+        }
+        if repo.provenance.is_none()
+            && let Some(token) = &repo.token
+            && !token.session.is_empty()
+        {
+            repo.provenance = Some(Provenance {
+                agent: String::new(),
+                model: String::new(),
+                session: token.session.clone(),
+                tool_calls_digest: None,
+            });
+        }
+        Ok(repo)
     }
 
     pub fn discover(start: &Path) -> Result<PathBuf, Error> {
@@ -195,6 +273,49 @@ impl Repository {
         &self.root
     }
 
+    pub fn workspace_name(&self) -> &str {
+        &self.workspace
+    }
+
+    pub fn set_provenance(&mut self, provenance: Option<Provenance>) {
+        self.provenance = provenance;
+    }
+
+    pub(crate) fn atlas_dir(&self) -> PathBuf {
+        self.shared_root.join(ATLAS_DIR)
+    }
+
+    pub(crate) fn db(&self) -> &Index {
+        self.shared_index.as_ref().unwrap_or(&self.index)
+    }
+
+    pub(crate) fn refs(&self) -> &Index {
+        self.db()
+    }
+
+    pub(crate) fn commit_provenance(&self) -> Option<Provenance> {
+        let mut provenance = self.provenance.clone();
+        if let Some(token) = &self.token
+            && !token.session.is_empty()
+        {
+            let entry = provenance.get_or_insert(Provenance {
+                agent: String::new(),
+                model: String::new(),
+                session: String::new(),
+                tool_calls_digest: None,
+            });
+            if entry.session.is_empty() {
+                entry.session = token.session.clone();
+            }
+        }
+        provenance.filter(|item| {
+            !item.agent.is_empty()
+                || !item.model.is_empty()
+                || !item.session.is_empty()
+                || item.tool_calls_digest.is_some()
+        })
+    }
+
     pub fn principal_id(&self) -> atlas_core::PrincipalId {
         self.keys_principal.id
     }
@@ -204,21 +325,18 @@ impl Repository {
     }
 
     pub(crate) fn restore_op(&mut self, id: i64) -> Result<i64, Error> {
+        self.require_write()?;
         let op = self
             .index
             .get_op(id)
             .map_err(|_| Error::OperationNotFound(id))?;
         let current = self.working_view()?;
-        self.index.restore_state(&op.state)?;
+        self.restore_workspace_state(&op.state)?;
         if let Some(hex) = &op.state.principal_id {
             let principal = atlas_core::PrincipalId::from_bytes(parse_id::<32>(hex)?);
             if principal != self.keys_principal.id {
                 self.keys_principal = self.keyring.load_principal(principal)?;
-                self.scope_keys = unwrap_scope_keys(
-                    &self.access.state,
-                    principal,
-                    &self.keys_principal.wrapping_secret,
-                )?;
+                self.reload_scope_keys()?;
             }
         }
         let target = self.current_view()?;
@@ -229,6 +347,10 @@ impl Repository {
     }
 
     pub(crate) fn maybe_snapshot_for_read(&mut self) -> Result<(), Error> {
+        self.require_read()?;
+        if self.token.as_ref().is_some_and(|token| !token.write) {
+            return Ok(());
+        }
         if self.auto_snapshot()? {
             self.record_op("snapshot")?;
         }
@@ -236,6 +358,7 @@ impl Repository {
     }
 
     pub(crate) fn prepare_mutation(&mut self) -> Result<(), Error> {
+        self.require_write()?;
         if self.config.auto_snapshot {
             self.snapshot()?;
         } else if self.is_dirty()? {
@@ -255,12 +378,52 @@ impl Repository {
             return Ok(Some(self.resolve_commit(&hex)?));
         }
         let branch = self.head_branch()?;
-        Ok(self.index.get_ref(&branch)?.flatten())
+        Ok(self.refs().get_ref(&branch)?.flatten())
     }
 
     pub(crate) fn record_op(&self, command: &str) -> Result<(), Error> {
-        let state = self.index.snapshot_state()?;
+        let state = self.snapshot_workspace_state()?;
         self.index.append_op(unix_time(), command, &state)?;
+        Ok(())
+    }
+
+    fn snapshot_workspace_state(&self) -> Result<RepoState, Error> {
+        let mut state = self.index.snapshot_state()?;
+        if self.linked {
+            state.refs.clear();
+            for (name, target) in self.refs().list_refs()? {
+                state.refs.insert(name, target.map(|id| id.to_string()));
+            }
+        }
+        Ok(state)
+    }
+
+    fn restore_workspace_state(&self, state: &RepoState) -> Result<(), Error> {
+        if !self.linked {
+            self.index.restore_state(state)?;
+            return Ok(());
+        }
+        let current_head = self.head_branch().unwrap_or_default();
+        self.index.restore_state(&RepoState {
+            refs: BTreeMap::new(),
+            ..state.clone()
+        })?;
+        let mut owned = self.owned_refs()?;
+        if !owned.iter().any(|name| name == &current_head) {
+            owned.push(current_head);
+        }
+        if !owned.iter().any(|name| name == &state.head_branch) {
+            owned.push(state.head_branch.clone());
+        }
+        for name in owned {
+            match state.refs.get(&name) {
+                Some(Some(hex)) => self
+                    .refs()
+                    .set_ref(&name, Some(parse_commit_id_hex(hex)?))?,
+                Some(None) => self.refs().set_ref(&name, None)?,
+                None => self.refs().delete_ref(&name)?,
+            }
+        }
         Ok(())
     }
 
@@ -273,10 +436,10 @@ impl Repository {
                 return Ok(id);
             }
         }
-        if let Some(target) = self.index.get_ref(spec)? {
+        if let Some(target) = self.refs().get_ref(spec)? {
             return target.ok_or_else(|| Error::CommitNotFound(spec.into()));
         }
-        let roots: Vec<_> = self.index.list_refs()?.into_values().flatten().collect();
+        let roots: Vec<_> = self.refs().list_refs()?.into_values().flatten().collect();
         if let Ok(bytes) = hex::decode(spec)
             && bytes.len() == 16
         {
@@ -325,4 +488,9 @@ pub(crate) fn validate_branch_name(name: &str) -> Result<(), Error> {
         return Err(Error::Message(format!("invalid branch name {name}")));
     }
     Ok(())
+}
+
+fn parse_commit_id_hex(hex: &str) -> Result<CommitId, Error> {
+    let bytes = hex::decode(hex).map_err(|_| Error::Message(format!("invalid commit id {hex}")))?;
+    CommitId::try_from_slice(&bytes).map_err(Error::from)
 }

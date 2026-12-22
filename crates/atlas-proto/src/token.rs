@@ -31,6 +31,9 @@ pub struct CapabilityToken {
     #[cbor(key = 9)]
     #[serde(with = "serde_bytes")]
     pub signature: Vec<u8>,
+    #[cbor(key = 10)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub secrets: bool,
 }
 
 impl CapabilityToken {
@@ -46,6 +49,7 @@ impl CapabilityToken {
             expiry,
             session: String::new(),
             signature: Vec::new(),
+            secrets: false,
         }
     }
 

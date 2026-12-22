@@ -67,18 +67,18 @@ async fn fetch_server_async(
 ) -> Result<(), Error> {
     let mut client = connect(url, repo.keys_principal.id, &repo.keys_principal.secret).await?;
     apply_server_snapshot(
-        &repo.root,
+        &repo.shared_root,
         &repo.store,
-        &repo.index,
+        repo.db(),
         &mut client,
         remote_name,
         repo.keys_principal.id,
         &repo.keys_principal.wrapping_secret,
     )
     .await?;
-    repo.access = AccessLog::open(&repo.root.join(ATLAS_DIR).join("access.log"))?;
+    repo.access = AccessLog::open(&repo.atlas_dir().join("access.log"))?;
     let policy_bytes = load_policy_bytes(
-        &repo.root.join(ATLAS_DIR),
+        &repo.atlas_dir(),
         atlas_core::Commitment::from_bytes(
             repo.access
                 .state
@@ -87,12 +87,8 @@ async fn fetch_server_async(
         ),
     )?;
     repo.policy = atlas_policy::Policy::parse(&policy_bytes)?;
-    fs::write(repo.root.join(ATLAS_DIR).join(POLICY_FILE), &policy_bytes)?;
-    repo.scope_keys = unwrap_scope_keys(
-        &repo.access.state,
-        repo.keys_principal.id,
-        &repo.keys_principal.wrapping_secret,
-    )?;
+    fs::write(repo.atlas_dir().join(POLICY_FILE), &policy_bytes)?;
+    repo.reload_scope_keys()?;
     repo.index.clear_view_cache()?;
     let current = repo.current_view()?;
     let target = match repo.head_commit()? {
@@ -262,7 +258,7 @@ async fn apply_server_snapshot(
 
 async fn push_server_async(repo: &mut Repository, url: &str) -> Result<(), Error> {
     let mut client = connect(url, repo.keys_principal.id, &repo.keys_principal.secret).await?;
-    let atlas_dir = repo.root.join(ATLAS_DIR);
+    let atlas_dir = repo.atlas_dir();
     let policy_ref = repo
         .access
         .state
@@ -289,7 +285,7 @@ async fn push_server_async(repo: &mut Repository, url: &str) -> Result<(), Error
         });
     }
     let mut refs = Vec::new();
-    for (name, target) in repo.index.list_refs()? {
+    for (name, target) in repo.refs().list_refs()? {
         let Some(target) = target else {
             continue;
         };

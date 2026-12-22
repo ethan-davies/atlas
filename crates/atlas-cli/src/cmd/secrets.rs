@@ -1,5 +1,6 @@
 use atlas_repo::Repository;
 use clap::Subcommand;
+use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum SecretsCommand {
@@ -20,31 +21,54 @@ pub enum SecretsCommand {
     },
 }
 
-pub fn run(repo: &mut Repository, command: SecretsCommand) -> Result<(), String> {
+pub fn run(repo: &mut Repository, command: SecretsCommand, json_mode: bool) -> Result<(), String> {
     match command {
         SecretsCommand::Set { name, value, scope } => {
             repo.secret_set(&name, &value, scope.as_deref())
                 .map_err(|err| err.to_string())?;
-            println!("stored secret {name}");
+            crate::output::ok(json_mode, "secrets.set", format!("stored secret {name}"));
             Ok(())
         }
         SecretsCommand::Get { name } => {
-            println!("{}", repo.secret_get(&name).map_err(|err| err.to_string())?);
+            let value = repo.secret_get(&name).map_err(|err| err.to_string())?;
+            crate::output::emit(
+                json_mode,
+                json!({"ok": true, "command": "secrets.get", "name": name, "value": value}),
+                || println!("{value}"),
+            );
             Ok(())
         }
         SecretsCommand::List => {
-            for name in repo.secret_list().map_err(|err| err.to_string())? {
-                println!("{name}");
-            }
+            let names = repo.secret_list().map_err(|err| err.to_string())?;
+            crate::output::emit(
+                json_mode,
+                json!({"ok": true, "command": "secrets.list", "secrets": names}),
+                || {
+                    for name in &names {
+                        println!("{name}");
+                    }
+                },
+            );
             Ok(())
         }
         SecretsCommand::Render { template, output } => {
             let rendered = repo
                 .secret_render(&template, output.as_deref())
                 .map_err(|err| err.to_string())?;
-            if output.is_none() {
-                print!("{rendered}");
-            }
+            crate::output::emit(
+                json_mode,
+                json!({
+                    "ok": true,
+                    "command": "secrets.render",
+                    "output": output,
+                    "rendered": if output.is_some() { None } else { Some(rendered.clone()) },
+                }),
+                || {
+                    if output.is_none() {
+                        print!("{rendered}");
+                    }
+                },
+            );
             Ok(())
         }
     }

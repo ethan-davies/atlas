@@ -15,6 +15,7 @@ pub struct VerifyReport {
 pub fn verify_repository(
     store: &ObjectStore,
     index: &Index,
+    pending: &Index,
     access: &atlas_accesslog::AccessState,
     keys: &std::collections::BTreeMap<ScopeId, ScopeKeys>,
     deep: bool,
@@ -26,7 +27,7 @@ pub fn verify_repository(
             stack.push(id);
         }
     }
-    if let Some(pending) = index.get_meta("pending_commit")? {
+    if let Some(pending) = pending.get_meta("pending_commit")? {
         stack.push(parse_commit_id(&pending)?);
     }
 
