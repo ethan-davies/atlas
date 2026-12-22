@@ -9,7 +9,7 @@ use crate::commit::{CommitInput, build_commit, view_from_scan};
 use crate::error::Error;
 use crate::rand::random_change_id;
 use crate::scan::scan_working_copy;
-use crate::seal::get_blob;
+use crate::seal::read_blob;
 use crate::tree::materialize;
 use crate::view::{ViewTree, view_at};
 
@@ -245,12 +245,18 @@ impl Repository {
         &self,
         side: &atlas_core::ConflictSide,
     ) -> Result<Option<Vec<u8>>, Error> {
-        let Some(keys) = self.scope_keys.get(&side.scope) else {
+        if !self.scope_keys.contains_key(&side.scope) {
             return Ok(None);
-        };
+        }
         let mut bytes = Vec::new();
         for blob in &side.blob_refs {
-            bytes.extend(get_blob(&self.store, side.scope, keys, *blob)?);
+            bytes.extend(read_blob(
+                &self.store,
+                &self.access.state,
+                &self.scope_keys,
+                side.scope,
+                *blob,
+            )?);
         }
         Ok(Some(bytes))
     }
@@ -266,11 +272,13 @@ impl Repository {
             .get(&entry.path)
             .copied()
             .ok_or_else(|| Error::Message(format!("missing scope for {}", entry.path)))?;
-        let keys = self
-            .scope_keys
-            .get(&scope_id)
-            .ok_or_else(|| Error::ScopeUnreadable(scope_id.to_string()))?;
-        get_blob(&self.store, scope_id, keys, blob)
+        read_blob(
+            &self.store,
+            &self.access.state,
+            &self.scope_keys,
+            scope_id,
+            blob,
+        )
     }
 
     pub(crate) fn render_diff(

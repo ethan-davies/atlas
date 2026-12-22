@@ -1,3 +1,4 @@
+mod cmd;
 mod print;
 
 use std::env;
@@ -5,6 +6,8 @@ use std::process::ExitCode;
 
 use atlas_repo::Repository;
 use clap::{Parser, Subcommand};
+use cmd::scope::ScopeCommand;
+use cmd::secrets::SecretsCommand;
 use print::{print_bisect, print_blame, print_diff, print_log, print_status};
 
 #[derive(Parser)]
@@ -81,6 +84,16 @@ enum Command {
         #[command(subcommand)]
         command: PrincipalCommand,
     },
+    Secrets {
+        #[command(subcommand)]
+        command: SecretsCommand,
+    },
+    Run {
+        #[arg(long)]
+        secrets: String,
+        #[arg(last = true)]
+        command: Vec<String>,
+    },
     View {
         #[arg(long = "as")]
         principal: String,
@@ -101,19 +114,6 @@ enum BisectCommand {
 enum OpCommand {
     Log,
     Restore { id: i64 },
-}
-
-#[derive(Subcommand)]
-enum ScopeCommand {
-    List,
-    Create {
-        label: String,
-    },
-    Grant {
-        scope: String,
-        #[arg(long)]
-        principal: String,
-    },
 }
 
 #[derive(Subcommand)]
@@ -299,24 +299,19 @@ fn run() -> Result<(), String> {
         }
         Command::Scope { command } => {
             let mut repo = open_repo()?;
-            match command {
-                ScopeCommand::List => {
-                    for scope in repo.scopes().map_err(|err| err.to_string())? {
-                        println!("{} {}", scope.label, scope.id);
-                    }
-                    Ok(())
-                }
-                ScopeCommand::Create { label } => {
-                    let id = repo.create_scope(&label).map_err(|err| err.to_string())?;
-                    println!("created scope {label} {id}");
-                    Ok(())
-                }
-                ScopeCommand::Grant { scope, principal } => {
-                    repo.grant_scope(&scope, &principal)
-                        .map_err(|err| err.to_string())?;
-                    println!("granted {scope} to {principal}");
-                    Ok(())
-                }
+            cmd::scope::run(&mut repo, command)
+        }
+        Command::Secrets { command } => {
+            let mut repo = open_repo()?;
+            cmd::secrets::run(&mut repo, command)
+        }
+        Command::Run { secrets, command } => {
+            let repo = open_repo()?;
+            let code = cmd::secrets::run_command(&repo, &secrets, &command)?;
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(format!("command exited with status {code}"))
             }
         }
         Command::Policy { command } => {

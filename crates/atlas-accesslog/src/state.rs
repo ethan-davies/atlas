@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use atlas_core::{PrincipalId, ScopeId};
+use atlas_core::{BlobId, CommitId, Commitment, PrincipalId, ScopeId};
 use atlas_crypto::VerifyingKey;
 
 use crate::entry::{AccessEntry, EntryBody, PrincipalRecord};
@@ -11,9 +11,19 @@ pub struct ScopeState {
     pub id: ScopeId,
     pub label: String,
     pub epoch: u32,
-    pub published_key: Option<[u8; 32]>,
+    pub published_keys: BTreeMap<u32, [u8; 32]>,
     pub deleted: bool,
     pub grants: Vec<GrantState>,
+}
+
+impl ScopeState {
+    pub fn is_published(&self) -> bool {
+        !self.published_keys.is_empty()
+    }
+
+    pub fn published_key(&self, epoch: u32) -> Option<[u8; 32]> {
+        self.published_keys.get(&epoch).copied()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -22,6 +32,21 @@ pub struct GrantState {
     pub recipient_kind: u8,
     pub recipient_id: Vec<u8>,
     pub wrapped_key: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RescopeState {
+    pub commitment: Commitment,
+    pub from_scope: ScopeId,
+    pub to_scope: ScopeId,
+    pub blobs: Vec<BlobId>,
+}
+
+#[derive(Clone, Debug)]
+pub struct HistoryCutState {
+    pub scope_id: ScopeId,
+    pub commit_id: CommitId,
+    pub mode: u8,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -33,6 +58,9 @@ pub struct AccessState {
     pub labels: BTreeMap<String, ScopeId>,
     pub groups: BTreeMap<String, Vec<PrincipalId>>,
     pub policy_ref: Option<[u8; 32]>,
+    pub rescopes: BTreeMap<Commitment, RescopeState>,
+    pub rekeyed_blobs: BTreeMap<BlobId, ScopeId>,
+    pub history_cuts: Vec<HistoryCutState>,
     pub tip: [u8; 32],
     pub next_seq: u64,
 }
@@ -83,6 +111,26 @@ impl AccessState {
         self.admins.contains(&id)
     }
 
+    pub fn effective_scope(&self, commitment: Commitment, original: ScopeId) -> ScopeId {
+        self.rescopes
+            .get(&commitment)
+            .map(|rescope| rescope.to_scope)
+            .unwrap_or(original)
+    }
+
+    pub fn has_grant(&self, scope_id: ScopeId, principal: PrincipalId) -> bool {
+        let Ok(scope) = self.scope(scope_id) else {
+            return false;
+        };
+        scope.grants.iter().any(|grant| {
+            grant.recipient_kind == 0 && grant.recipient_id.as_slice() == principal.as_bytes()
+        })
+    }
+
+    pub fn blob_scope(&self, blob: BlobId, fallback: ScopeId) -> ScopeId {
+        self.rekeyed_blobs.get(&blob).copied().unwrap_or(fallback)
+    }
+
     pub fn apply(&mut self, entry: &AccessEntry) -> Result<(), Error> {
         match &entry.body {
             EntryBody::Genesis {
@@ -121,7 +169,7 @@ impl AccessState {
                         id: *scope_id,
                         label: label.clone(),
                         epoch: 1,
-                        published_key: None,
+                        published_keys: BTreeMap::new(),
                         deleted: false,
                         grants: Vec::new(),
                     },
@@ -154,7 +202,8 @@ impl AccessState {
                     .ok_or_else(|| Error::UnknownScope(scope_id.to_string()))?;
                 scope.grants.retain(|grant| {
                     !(grant.recipient_kind == *recipient_kind
-                        && grant.recipient_id == *recipient_id)
+                        && grant.recipient_id == *recipient_id
+                        && grant.epoch == *epoch)
                 });
                 scope.grants.push(GrantState {
                     epoch: *epoch,
@@ -173,9 +222,11 @@ impl AccessState {
                     .scopes
                     .get_mut(scope_id)
                     .ok_or_else(|| Error::UnknownScope(scope_id.to_string()))?;
+                let current = scope.epoch;
                 scope.grants.retain(|grant| {
                     !(grant.recipient_kind == *recipient_kind
-                        && grant.recipient_id == *recipient_id)
+                        && grant.recipient_id == *recipient_id
+                        && grant.epoch == current)
                 });
             }
             EntryBody::RotateEpoch { scope_id, epoch } => {
@@ -200,8 +251,7 @@ impl AccessState {
                     .scopes
                     .get_mut(scope_id)
                     .ok_or_else(|| Error::UnknownScope(scope_id.to_string()))?;
-                scope.published_key = Some(key);
-                scope.epoch = *epoch;
+                scope.published_keys.insert(*epoch, key);
             }
             EntryBody::SchedulePublish { scope_id, .. } => {
                 self.require_admin(entry.author)?;
@@ -214,7 +264,7 @@ impl AccessState {
                     .get_mut(scope_id)
                     .ok_or_else(|| Error::UnknownScope(scope_id.to_string()))?;
                 scope.deleted = true;
-                scope.published_key = None;
+                scope.published_keys.clear();
                 scope.grants.clear();
             }
             EntryBody::SetPolicyRef { policy_ref } => {
@@ -229,6 +279,42 @@ impl AccessState {
                 self.require_admin(entry.author)?;
                 self.admins = admins.clone();
                 self.quorum = *quorum;
+            }
+            EntryBody::RescopeLayer {
+                commitment,
+                from_scope,
+                to_scope,
+                blobs,
+            } => {
+                self.require_admin(entry.author)?;
+                self.scope(*from_scope)?;
+                self.scope(*to_scope)?;
+                for blob in blobs {
+                    self.rekeyed_blobs.insert(*blob, *to_scope);
+                }
+                self.rescopes.insert(
+                    *commitment,
+                    RescopeState {
+                        commitment: *commitment,
+                        from_scope: *from_scope,
+                        to_scope: *to_scope,
+                        blobs: blobs.clone(),
+                    },
+                );
+            }
+            EntryBody::HistoryCut {
+                scope_id,
+                commit_id,
+                mode,
+            } => {
+                self.require_admin(entry.author)?;
+                self.scope(*scope_id)?;
+                self.history_cuts.retain(|cut| cut.scope_id != *scope_id);
+                self.history_cuts.push(HistoryCutState {
+                    scope_id: *scope_id,
+                    commit_id: *commit_id,
+                    mode: *mode,
+                });
             }
         }
         self.tip = entry.hash()?;

@@ -140,6 +140,8 @@ The local access log is a sequence of frames: a 4-byte big-endian length followe
 | 5 | body |
 | 6 | signature (64 bytes) |
 
+Body kinds 0–12 are genesis through set-admins. Kind 13 is `rescope_layer` (`commitment`, `from_scope`, `to_scope`, `blobs`). Kind 14 is `history_cut` (`scope_id`, `commit_id`, `mode`: 0 full, 1 from-here, 2 squash).
+
 Entry hash is `BLAKE3("atlas/access-entry/v1" || canonical(entry without signature))`. The signature is Ed25519 over that hash. `prev` of seq 0 is 32 zero bytes.
 
 Golden vectors live in `crates/atlas-core/testdata/vectors/`.

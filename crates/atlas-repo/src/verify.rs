@@ -4,7 +4,7 @@ use atlas_core::{CommitId, ScopeId};
 use atlas_store::{Index, ObjectStore};
 
 use crate::error::Error;
-use crate::seal::{ScopeKeys, get_blob, open_layer};
+use crate::seal::{ScopeKeys, open_layer, read_blob};
 use crate::view::load_commit;
 
 pub struct VerifyReport {
@@ -48,7 +48,25 @@ pub fn verify_repository(
                     layer_ref.commitment
                 )));
             }
-            let Some(scope_keys) = keys.get(&layer_ref.scope_id) else {
+            if access
+                .scopes
+                .get(&layer_ref.scope_id)
+                .is_some_and(|scope| scope.deleted)
+            {
+                continue;
+            }
+            let scope_id = access.effective_scope(layer_ref.commitment, layer_ref.scope_id);
+            if access
+                .scopes
+                .get(&scope_id)
+                .is_some_and(|scope| scope.deleted)
+            {
+                continue;
+            }
+            let Some(scope_keys) = keys
+                .get(&scope_id)
+                .or_else(|| keys.get(&layer_ref.scope_id))
+            else {
                 continue;
             };
             let layer = open_layer(store, scope_keys, layer_ref.commitment).map_err(|_| {
@@ -57,7 +75,7 @@ pub fn verify_repository(
                     layer_ref.commitment
                 ))
             })?;
-            crate::deps::verify_deps(store, access, keys, id, layer_ref.scope_id, &layer.deps)?;
+            crate::deps::verify_deps(store, access, keys, id, scope_id, &layer.deps)?;
             layers_opened += 1;
             if deep {
                 for op in &layer.ops {
@@ -66,7 +84,7 @@ pub fn verify_repository(
                     } = op
                     {
                         for blob in blob_refs {
-                            get_blob(store, layer_ref.scope_id, scope_keys, *blob).map_err(
+                            crate::seal::read_blob(store, access, keys, scope_id, *blob).map_err(
                                 |_| Error::Verify(format!("blob check failed for {path}")),
                             )?;
                         }
@@ -74,11 +92,11 @@ pub fn verify_repository(
                 }
                 for conflict in &layer.conflicts {
                     for side in conflict.sides.iter().chain(conflict.base.iter()) {
-                        let Some(side_keys) = keys.get(&side.scope) else {
+                        if !keys.contains_key(&side.scope) {
                             continue;
-                        };
+                        }
                         for blob in &side.blob_refs {
-                            get_blob(store, side.scope, side_keys, *blob).map_err(|_| {
+                            read_blob(store, access, keys, side.scope, *blob).map_err(|_| {
                                 Error::Verify(format!(
                                     "conflict blob check failed for {}",
                                     conflict.path

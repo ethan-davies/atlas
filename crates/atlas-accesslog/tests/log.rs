@@ -57,6 +57,72 @@ fn genesis_and_grant_replay() {
 }
 
 #[test]
+fn rescope_and_history_cut_replay() {
+    let (secret, founder) = founder();
+    let mut genesis = AccessEntry::unsigned(
+        0,
+        [0u8; 32],
+        1,
+        founder.id,
+        EntryBody::Genesis {
+            admins: vec![founder.id],
+            quorum: 1,
+            founder: founder.clone(),
+        },
+    );
+    genesis.sign(&secret).unwrap();
+    let mut entries = vec![genesis];
+    let from_scope = atlas_core::ScopeId::from_bytes([1u8; 16]);
+    let to_scope = atlas_core::ScopeId::from_bytes([2u8; 16]);
+    for (label, scope_id) in [("embargo", from_scope), ("public", to_scope)] {
+        let create = sign_next(
+            &verify_and_replay(&entries).unwrap(),
+            founder.id,
+            &secret,
+            2,
+            EntryBody::CreateScope {
+                scope_id,
+                label: label.into(),
+                epoch_key: None,
+            },
+        )
+        .unwrap();
+        entries.push(create);
+    }
+    let commitment = atlas_core::Commitment::from_bytes([9u8; 32]);
+    let rescope = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        3,
+        EntryBody::RescopeLayer {
+            commitment,
+            from_scope,
+            to_scope,
+            blobs: Vec::new(),
+        },
+    )
+    .unwrap();
+    entries.push(rescope);
+    let cut = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        4,
+        EntryBody::HistoryCut {
+            scope_id: from_scope,
+            commit_id: atlas_core::CommitId::from_bytes([7u8; 32]),
+            mode: atlas_accesslog::CUT_FROM_HERE,
+        },
+    )
+    .unwrap();
+    entries.push(cut);
+    let state = verify_and_replay(&entries).unwrap();
+    assert_eq!(state.effective_scope(commitment, from_scope), to_scope);
+    assert_eq!(state.history_cuts.len(), 1);
+}
+
+#[test]
 fn broken_chain_is_rejected() {
     let (secret, founder) = founder();
     let mut genesis = AccessEntry::unsigned(

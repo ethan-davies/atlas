@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
+use atlas_accesslog::{AccessState, CUT_FROM_HERE, CUT_SQUASH};
 use atlas_core::{CommitId, Conflict, PrincipalId, ScopeId, TreeEntry, decode_tree, encode_tree};
 use atlas_store::{Index, ObjectStore};
 use serde::{Deserialize, Serialize};
 
 use crate::conflict::{apply_layer_conflicts, decode_conflicts, encode_conflicts};
 use crate::error::Error;
+use crate::history::is_ancestor;
 use crate::seal::{ScopeKeys, open_layer};
 use crate::tree::apply_ops;
 
@@ -65,8 +67,9 @@ pub fn view_at(
         Some(parent) => view_at(store, index, access, keys, principal, parent)?,
         None => ViewTree::default(),
     };
-    let opened = open_commit_layers(store, keys, &commit)?;
+    let opened = open_commit_layers(store, access, keys, &commit)?;
     apply_opened_layers(&mut view, &opened)?;
+    apply_history_cuts(store, access, keys, principal, id, &mut view)?;
     cache_view(index, principal, id, &view)?;
     Ok(view)
 }
@@ -82,7 +85,8 @@ pub fn commit_visible(
         return Ok(true);
     }
     for layer_ref in &commit.layers {
-        if keys.contains_key(&layer_ref.scope_id) {
+        let scope_id = access.effective_scope(layer_ref.commitment, layer_ref.scope_id);
+        if keys.contains_key(&scope_id) || keys.contains_key(&layer_ref.scope_id) {
             return Ok(true);
         }
     }
@@ -91,6 +95,7 @@ pub fn commit_visible(
 
 pub fn open_commit_layers(
     store: &ObjectStore,
+    access: &AccessState,
     keys: &BTreeMap<ScopeId, ScopeKeys>,
     commit: &atlas_core::Commit,
 ) -> Result<Vec<(ScopeId, atlas_core::Commitment, atlas_core::LayerPlain)>, Error> {
@@ -102,13 +107,108 @@ pub fn open_commit_layers(
                 layer_ref.commitment
             )));
         }
-        let Some(scope_keys) = keys.get(&layer_ref.scope_id) else {
+        if access
+            .scopes
+            .get(&layer_ref.scope_id)
+            .is_some_and(|scope| scope.deleted)
+        {
+            continue;
+        }
+        let scope_id = access.effective_scope(layer_ref.commitment, layer_ref.scope_id);
+        if access
+            .scopes
+            .get(&scope_id)
+            .is_some_and(|scope| scope.deleted)
+        {
+            continue;
+        }
+        let Some(scope_keys) = keys
+            .get(&scope_id)
+            .or_else(|| keys.get(&layer_ref.scope_id))
+        else {
             continue;
         };
         let layer = open_layer(store, scope_keys, layer_ref.commitment)?;
-        opened.push((layer_ref.scope_id, layer_ref.commitment, layer));
+        opened.push((scope_id, layer_ref.commitment, layer));
     }
     Ok(opened)
+}
+
+fn apply_history_cuts(
+    store: &ObjectStore,
+    access: &AccessState,
+    keys: &BTreeMap<ScopeId, ScopeKeys>,
+    principal: PrincipalId,
+    id: CommitId,
+    view: &mut ViewTree,
+) -> Result<(), Error> {
+    for cut in &access.history_cuts {
+        if cut.mode != CUT_FROM_HERE && cut.mode != CUT_SQUASH {
+            continue;
+        }
+        if access.has_grant(cut.scope_id, principal) {
+            continue;
+        }
+        if !keys.contains_key(&cut.scope_id) {
+            continue;
+        }
+        if id != cut.commit_id && !is_ancestor(store, access, cut.commit_id, id)? {
+            strip_scope(view, cut.scope_id);
+            continue;
+        }
+        if id == cut.commit_id {
+            let snapshot = scope_snapshot(store, access, keys, cut.commit_id, cut.scope_id)?;
+            strip_scope(view, cut.scope_id);
+            for entry in snapshot {
+                view.scopes.insert(entry.path.clone(), cut.scope_id);
+                view.entries.retain(|existing| existing.path != entry.path);
+                view.entries.push(entry);
+            }
+            view.entries.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+    }
+    Ok(())
+}
+
+fn strip_scope(view: &mut ViewTree, scope_id: ScopeId) {
+    let paths: Vec<_> = view
+        .scopes
+        .iter()
+        .filter(|(_, scope)| **scope == scope_id)
+        .map(|(path, _)| path.clone())
+        .collect();
+    for path in paths {
+        view.scopes.remove(&path);
+        view.entries.retain(|entry| entry.path != path);
+        view.conflicts.remove(&path);
+        view.conflict_seals.remove(&path);
+    }
+}
+
+fn scope_snapshot(
+    store: &ObjectStore,
+    access: &AccessState,
+    keys: &BTreeMap<ScopeId, ScopeKeys>,
+    commit_id: CommitId,
+    scope_id: ScopeId,
+) -> Result<Vec<TreeEntry>, Error> {
+    let mut view = ViewTree::default();
+    let mut chain = crate::history::first_parent_chain(store, access, Some(commit_id))?;
+    chain.reverse();
+    for id in chain {
+        let commit = load_commit(store, access, id)?;
+        let opened = open_commit_layers(store, access, keys, &commit)?;
+        let scoped: Vec<_> = opened
+            .into_iter()
+            .filter(|(scope, _, _)| *scope == scope_id)
+            .collect();
+        apply_opened_layers(&mut view, &scoped)?;
+    }
+    Ok(view
+        .entries
+        .into_iter()
+        .filter(|entry| view.scopes.get(&entry.path) == Some(&scope_id))
+        .collect())
 }
 
 pub fn apply_opened_layers(

@@ -12,7 +12,7 @@ This repository contains the object format, a local repository, and the `atlas` 
 - `crates/atlas-accesslog` — access log entries, verification, state replay
 - `crates/atlas-store` — loose object store and SQLite index
 - `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
-- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, and operation log
+- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
 - `docs/format.md` — frozen v1 object encoding
@@ -38,6 +38,9 @@ cargo run -p atlas-cli -- scope list
 cargo run -p atlas-cli -- policy explain README.md
 cargo run -p atlas-cli -- principal add
 cargo run -p atlas-cli -- verify --deep
+cargo run -p atlas-cli -- scope publish embargo-CVE --cut full
+cargo run -p atlas-cli -- secrets set prod/db_url postgres://local
+cargo run -p atlas-cli -- run --secrets prod -- printenv DB_URL
 ```
 
 ## Test

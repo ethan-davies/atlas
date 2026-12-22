@@ -77,6 +77,7 @@ impl Repository {
         )?;
         self.scope_keys
             .insert(scope_id, ScopeKeys::from_epoch_key(1, epoch_key));
+        self.index.clear_view_cache()?;
         self.record_op("scope create")?;
         Ok(scope_id)
     }

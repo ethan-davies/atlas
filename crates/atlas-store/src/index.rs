@@ -292,6 +292,11 @@ impl Index {
         Ok(row)
     }
 
+    pub fn clear_view_cache(&self) -> Result<(), Error> {
+        self.conn.execute("DELETE FROM view_cache", [])?;
+        Ok(())
+    }
+
     pub fn delete_meta(&self, key: &str) -> Result<(), Error> {
         self.conn
             .execute("DELETE FROM meta WHERE key = ?1", params![key])?;

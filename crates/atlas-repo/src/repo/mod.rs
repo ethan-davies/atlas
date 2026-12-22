@@ -1,5 +1,7 @@
 mod admin;
 mod history_ops;
+mod lifecycle;
+mod secrets;
 mod workflow;
 mod working;
 

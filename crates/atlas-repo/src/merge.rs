@@ -6,7 +6,7 @@ use atlas_diff::{MergeOutcome, merge_bytes};
 use crate::conflict::{conflict_entry, side_from_entry};
 use crate::deps::{audience, narrower};
 use crate::error::Error;
-use crate::seal::{ScopeKeys, get_blob, put_blob};
+use crate::seal::{ScopeKeys, put_blob, read_blob};
 use crate::tree::{tree_map, tree_vec};
 use crate::view::ViewTree;
 
@@ -127,9 +127,9 @@ fn merge_file(
         && ours_scope == theirs_scope
         && let Some(scope) = ours_scope
     {
-        let base_bytes = read_side(ctx.store, ctx.keys, ctx.base, base)?;
-        let ours_bytes = read_side(ctx.store, ctx.keys, ctx.ours, ours)?;
-        let theirs_bytes = read_side(ctx.store, ctx.keys, ctx.theirs, theirs)?;
+        let base_bytes = read_side(ctx.store, ctx.access, ctx.keys, ctx.base, base)?;
+        let ours_bytes = read_side(ctx.store, ctx.access, ctx.keys, ctx.ours, ours)?;
+        let theirs_bytes = read_side(ctx.store, ctx.access, ctx.keys, ctx.theirs, theirs)?;
         if let MergeOutcome::Clean(Some(bytes)) = merge_bytes(
             base_bytes.as_deref(),
             ours_bytes.as_deref(),
@@ -288,6 +288,7 @@ fn present(entry: Option<&TreeEntry>, view: &ViewTree) -> Result<FileMerge, Erro
 
 fn read_side(
     store: &atlas_store::ObjectStore,
+    access: &atlas_accesslog::AccessState,
     keys: &BTreeMap<ScopeId, ScopeKeys>,
     view: &ViewTree,
     entry: Option<&TreeEntry>,
@@ -305,10 +306,7 @@ fn read_side(
         .get(&entry.path)
         .copied()
         .ok_or_else(|| Error::Message(format!("missing scope for {}", entry.path)))?;
-    let scope_keys = keys
-        .get(&scope)
-        .ok_or_else(|| Error::ScopeUnreadable(scope.to_string()))?;
-    Ok(Some(get_blob(store, scope, scope_keys, blob)?))
+    Ok(Some(read_blob(store, access, keys, scope, blob)?))
 }
 
 fn find_id(view: &ViewTree, file_id: FileId) -> Option<&TreeEntry> {

@@ -89,20 +89,29 @@ pub fn unwrap_scope_keys(
         if scope.deleted {
             continue;
         }
-        if let Some(published) = scope.published_key {
-            keys.insert(scope.id, ScopeKeys::from_epoch_key(scope.epoch, published));
-            continue;
-        }
-        if let Some(grant) = scope.grants.iter().find(|grant| {
-            grant.recipient_kind == 0 && grant.recipient_id.as_slice() == principal.as_bytes()
-        }) {
-            let aad = wrap_aad(scope.id.as_bytes(), grant.epoch, principal.as_bytes());
-            match atlas_crypto::unwrap_key(wrapping_secret, &grant.wrapped_key, &aad) {
-                Ok(epoch_key) => {
-                    keys.insert(scope.id, ScopeKeys::from_epoch_key(grant.epoch, epoch_key));
-                }
-                Err(_) => continue,
+        let mut scope_keys: Option<ScopeKeys> = None;
+        for (epoch, published) in &scope.published_keys {
+            match &mut scope_keys {
+                Some(existing) => existing.insert_epoch(*epoch, *published),
+                None => scope_keys = Some(ScopeKeys::from_epoch_key(*epoch, *published)),
             }
+        }
+        for grant in &scope.grants {
+            if grant.recipient_kind != 0 || grant.recipient_id.as_slice() != principal.as_bytes() {
+                continue;
+            }
+            let aad = wrap_aad(scope.id.as_bytes(), grant.epoch, principal.as_bytes());
+            let Ok(epoch_key) = atlas_crypto::unwrap_key(wrapping_secret, &grant.wrapped_key, &aad)
+            else {
+                continue;
+            };
+            match &mut scope_keys {
+                Some(existing) => existing.insert_epoch(grant.epoch, epoch_key),
+                None => scope_keys = Some(ScopeKeys::from_epoch_key(grant.epoch, epoch_key)),
+            }
+        }
+        if let Some(scope_keys) = scope_keys {
+            keys.insert(scope.id, scope_keys);
         }
     }
     Ok(keys)

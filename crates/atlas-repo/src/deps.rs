@@ -25,7 +25,7 @@ pub struct Writer {
 
 pub fn audience(state: &AccessState, scope_id: ScopeId) -> Result<Audience, Error> {
     let scope = state.scope(scope_id)?;
-    if scope.published_key.is_some() {
+    if scope.is_published() {
         return Ok(Audience::Everyone);
     }
     if scope.label == "meta" {
@@ -84,7 +84,7 @@ pub fn writers_at(
     let mut paths: BTreeMap<String, FileId> = BTreeMap::new();
     for id in chain {
         let object = load_commit(store, access, id)?;
-        let opened = crate::view::open_commit_layers(store, keys, &object)?;
+        let opened = crate::view::open_commit_layers(store, access, keys, &object)?;
         for rank in 0..4 {
             for (scope_id, commitment, layer) in &opened {
                 let ops: Vec<_> = layer

@@ -27,6 +27,10 @@ impl ObjectStore {
         self.write_if_absent("blobs", &id.to_string(), bytes)
     }
 
+    pub fn replace_blob(&self, id: BlobId, bytes: &[u8]) -> Result<(), Error> {
+        self.write_replace("blobs", &id.to_string(), bytes)
+    }
+
     pub fn get_blob(&self, id: BlobId) -> Result<Vec<u8>, Error> {
         self.read("blobs", &id.to_string())
     }
@@ -34,6 +38,11 @@ impl ObjectStore {
     pub fn put_layer(&self, commitment: Commitment, layer: &LayerSealed) -> Result<(), Error> {
         let bytes = layer.encode()?;
         self.write_if_absent("layers", &commitment.to_string(), &bytes)
+    }
+
+    pub fn replace_layer(&self, commitment: Commitment, layer: &LayerSealed) -> Result<(), Error> {
+        let bytes = layer.encode()?;
+        self.write_replace("layers", &commitment.to_string(), &bytes)
     }
 
     pub fn get_layer(&self, id: Commitment) -> Result<LayerSealed, Error> {
@@ -132,5 +141,20 @@ impl ObjectStore {
                 Err(err.into())
             }
         }
+    }
+
+    fn write_replace(&self, kind: &str, id: &str, bytes: &[u8]) -> Result<(), Error> {
+        let path = self.object_path(kind, id)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("tmp");
+        {
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        fs::rename(&tmp, &path)?;
+        Ok(())
     }
 }

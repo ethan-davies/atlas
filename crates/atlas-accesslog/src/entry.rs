@@ -1,4 +1,4 @@
-use atlas_core::{PrincipalId, ScopeId, decode, encode};
+use atlas_core::{BlobId, CommitId, Commitment, PrincipalId, ScopeId, decode, encode};
 use atlas_crypto::{Signature, SigningSecret, VerifyingKey, sign, verify};
 use cbor2::Cbor;
 use serde::{Deserialize, Serialize};
@@ -80,7 +80,22 @@ pub enum EntryBody {
         admins: Vec<PrincipalId>,
         quorum: u32,
     },
+    RescopeLayer {
+        commitment: Commitment,
+        from_scope: ScopeId,
+        to_scope: ScopeId,
+        blobs: Vec<BlobId>,
+    },
+    HistoryCut {
+        scope_id: ScopeId,
+        commit_id: CommitId,
+        mode: u8,
+    },
 }
+
+pub const CUT_FULL: u8 = 0;
+pub const CUT_FROM_HERE: u8 = 1;
+pub const CUT_SQUASH: u8 = 2;
 
 #[derive(Cbor)]
 #[serde(deny_unknown_fields)]
@@ -137,6 +152,21 @@ struct BodyWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(with = "serde_bytes")]
     policy_ref: Option<Vec<u8>>,
+    #[cbor(key = 16)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to_scope: Option<ScopeId>,
+    #[cbor(key = 17)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    commitment: Option<Commitment>,
+    #[cbor(key = 18)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blobs: Option<Vec<BlobId>>,
+    #[cbor(key = 19)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    commit_id: Option<CommitId>,
+    #[cbor(key = 20)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<u8>,
 }
 
 impl From<&EntryBody> for BodyWire {
@@ -158,6 +188,11 @@ impl From<&EntryBody> for BodyWire {
             time: None,
             key: None,
             policy_ref: None,
+            to_scope: None,
+            commitment: None,
+            blobs: None,
+            commit_id: None,
+            mode: None,
         };
         match body {
             EntryBody::Genesis {
@@ -251,6 +286,28 @@ impl From<&EntryBody> for BodyWire {
                 wire.admins = Some(admins.clone());
                 wire.quorum = Some(*quorum);
             }
+            EntryBody::RescopeLayer {
+                commitment,
+                from_scope,
+                to_scope,
+                blobs,
+            } => {
+                wire.kind = 13;
+                wire.commitment = Some(*commitment);
+                wire.scope_id = Some(*from_scope);
+                wire.to_scope = Some(*to_scope);
+                wire.blobs = Some(blobs.clone());
+            }
+            EntryBody::HistoryCut {
+                scope_id,
+                commit_id,
+                mode,
+            } => {
+                wire.kind = 14;
+                wire.scope_id = Some(*scope_id);
+                wire.commit_id = Some(*commit_id);
+                wire.mode = Some(*mode);
+            }
         }
         wire
     }
@@ -317,6 +374,23 @@ impl TryFrom<BodyWire> for EntryBody {
                 admins: req(wire.admins, "admins")?,
                 quorum: req(wire.quorum, "quorum")?,
             }),
+            13 => Ok(Self::RescopeLayer {
+                commitment: req(wire.commitment, "commitment")?,
+                from_scope: req(wire.scope_id, "from scope")?,
+                to_scope: req(wire.to_scope, "to scope")?,
+                blobs: wire.blobs.unwrap_or_default(),
+            }),
+            14 => {
+                let mode = req(wire.mode, "history cut mode")?;
+                if mode > CUT_SQUASH {
+                    return Err(Error::Invalid(format!("unknown history cut mode {mode}")));
+                }
+                Ok(Self::HistoryCut {
+                    scope_id: req(wire.scope_id, "scope id")?,
+                    commit_id: req(wire.commit_id, "commit id")?,
+                    mode,
+                })
+            }
             other => Err(Error::Invalid(format!("unknown access log kind {other}"))),
         }
     }
