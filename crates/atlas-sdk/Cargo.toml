@@ -1,0 +1,28 @@
+[package]
+name = "atlas-sdk"
+description = "Atlas client SDK for platform builders"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+atlas-api.workspace = true
+atlas-core.workspace = true
+atlas-crypto.workspace = true
+atlas-repo.workspace = true
+hex.workspace = true
+futures-util = "0.3"
+reqwest = { workspace = true, features = ["stream"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

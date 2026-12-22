@@ -4,17 +4,51 @@ package atlas.v1;
 
 service Atlas {
   rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Metrics(MetricsRequest) returns (MetricsResponse);
   rpc Challenge(ChallengeRequest) returns (ChallengeResponse);
   rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
   rpc ExchangeToken(ExchangeTokenRequest) returns (AuthenticateResponse);
   rpc Refresh(RefreshRequest) returns (AuthenticateResponse);
   rpc RevokeSession(RevokeSessionRequest) returns (RevokeSessionResponse);
+  rpc Introspect(IntrospectRequest) returns (IntrospectResponse);
+  rpc LinkUserKey(LinkUserKeyRequest) returns (LinkUserKeyResponse);
+  rpc CreateDelegation(CreateDelegationRequest) returns (CreateDelegationResponse);
+  rpc ExchangeDelegation(ExchangeDelegationRequest) returns (AuthenticateResponse);
+  rpc CreateRepository(CreateRepositoryRequest) returns (CreateRepositoryResponse);
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
+  rpc GetRepository(GetRepositoryRequest) returns (GetRepositoryResponse);
+  rpc UpdateRepository(UpdateRepositoryRequest) returns (UpdateRepositoryResponse);
+  rpc DeleteRepository(DeleteRepositoryRequest) returns (DeleteRepositoryResponse);
   rpc ListRefs(ListRefsRequest) returns (ListRefsResponse);
+  rpc ViewTree(ViewTreeRequest) returns (ViewTreeResponse);
+  rpc ViewFile(ViewFileRequest) returns (ViewFileResponse);
+  rpc ViewLog(ViewLogRequest) returns (ViewLogResponse);
+  rpc ViewDiff(ViewDiffRequest) returns (ViewDiffResponse);
+  rpc ViewBlame(ViewBlameRequest) returns (ViewBlameResponse);
+  rpc ViewCompare(ViewCompareRequest) returns (ViewCompareResponse);
   rpc Fetch(FetchRequest) returns (FetchResponse);
   rpc Push(PushRequest) returns (PushResponse);
+  rpc PrepareCommit(PrepareCommitRequest) returns (PrepareCommitResponse);
+  rpc SubmitCommit(SubmitCommitRequest) returns (SubmitCommitResponse);
+  rpc UpdateRef(UpdateRefRequest) returns (UpdateRefResponse);
+  rpc CreateTag(CreateTagRequest) returns (CreateTagResponse);
+  rpc Merge(MergeRequest) returns (MergeResponse);
+  rpc Revert(RevertRequest) returns (PrepareCommitResponse);
+  rpc CherryPick(CherryPickRequest) returns (PrepareCommitResponse);
   rpc SyncAccessLog(SyncAccessLogRequest) returns (SyncAccessLogResponse);
+  rpc ListScopes(ListScopesRequest) returns (ListScopesResponse);
+  rpc ListPrincipals(ListPrincipalsRequest) returns (ListPrincipalsResponse);
+  rpc ListGroups(ListGroupsRequest) returns (ListGroupsResponse);
   rpc Publish(PublishRequest) returns (PublishResponse);
   rpc SchedulePublish(SchedulePublishRequest) returns (SchedulePublishResponse);
+  rpc ListSecrets(ListSecretsRequest) returns (ListSecretsResponse);
+  rpc RotateSecret(RotateSecretRequest) returns (RotateSecretResponse);
+  rpc RenderSecret(RenderSecretRequest) returns (RenderSecretResponse);
+  rpc PostStatus(PostStatusRequest) returns (PostStatusResponse);
+  rpc ListStatuses(ListStatusesRequest) returns (ListStatusesResponse);
+  rpc PutExtension(PutExtensionRequest) returns (PutExtensionResponse);
+  rpc GetExtension(GetExtensionRequest) returns (GetExtensionResponse);
+  rpc ListExtensions(ListExtensionsRequest) returns (ListExtensionsResponse);
   rpc Subscribe(SubscribeRequest) returns (stream Event);
   rpc RegisterWebhook(RegisterWebhookRequest) returns (RegisterWebhookResponse);
   rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse);
@@ -33,6 +67,16 @@ message HealthRequest {}
 
 message HealthResponse {
   string status = 1;
+}
+
+message MetricsRequest {
+  bytes session = 1;
+}
+
+message MetricsResponse {
+  uint64 requests = 1;
+  uint64 denied = 2;
+  uint64 events = 3;
 }
 
 message ChallengeRequest {
@@ -56,6 +100,7 @@ message AuthenticateResponse {
   bytes session = 1;
   int64 expiry = 2;
   bytes principal_id = 3;
+  bytes actor_id = 4;
 }
 
 message ExchangeTokenRequest {
@@ -75,9 +120,129 @@ message RevokeSessionRequest {
 
 message RevokeSessionResponse {}
 
+message IntrospectRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message IntrospectResponse {
+  bool active = 1;
+  bytes principal_id = 2;
+  bytes actor_id = 3;
+  int64 expiry = 4;
+  bool read = 5;
+  bool write = 6;
+  repeated bytes scopes = 7;
+  repeated string ref_patterns = 8;
+  string key_link = 9;
+}
+
+message LinkUserKeyRequest {
+  string repo = 1;
+  bytes session = 2;
+  string account = 3;
+  bytes principal_id = 4;
+  bytes verifying_key = 5;
+  bytes wrapping_key = 6;
+  string kind = 7;
+  bytes nonce = 8;
+  bytes signature = 9;
+  bytes custodial_secret = 10;
+  string idempotency_key = 11;
+}
+
+message LinkUserKeyResponse {
+  bytes principal_id = 1;
+  string kind = 2;
+}
+
+message CreateDelegationRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes user = 3;
+  repeated bytes scopes = 4;
+  repeated string ref_patterns = 5;
+  bool read = 6;
+  bool write = 7;
+  int64 expiry = 8;
+  bytes consent_nonce = 9;
+  bytes consent_signature = 10;
+  string idempotency_key = 11;
+}
+
+message CreateDelegationResponse {
+  bytes delegation = 1;
+  int64 expiry = 2;
+}
+
+message ExchangeDelegationRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes delegation = 3;
+}
+
+message CreateRepositoryRequest {
+  bytes session = 1;
+  string name = 2;
+  bytes access_log = 3;
+  bytes policy = 4;
+  string idempotency_key = 5;
+}
+
+message CreateRepositoryResponse {
+  string name = 1;
+}
+
+message ListRepositoriesRequest {
+  bytes session = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+
+message RepositoryRecord {
+  string name = 1;
+  string etag = 2;
+}
+
+message ListRepositoriesResponse {
+  repeated RepositoryRecord repositories = 1;
+  string next_cursor = 2;
+}
+
+message GetRepositoryRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message GetRepositoryResponse {
+  string name = 1;
+  string etag = 2;
+  bytes policy_ref = 3;
+}
+
+message UpdateRepositoryRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes policy = 3;
+  string idempotency_key = 4;
+}
+
+message UpdateRepositoryResponse {
+  string etag = 1;
+}
+
+message DeleteRepositoryRequest {
+  string repo = 1;
+  bytes session = 2;
+  string idempotency_key = 3;
+}
+
+message DeleteRepositoryResponse {}
+
 message ListRefsRequest {
   string repo = 1;
   bytes session = 2;
+  bytes on_behalf_of = 3;
 }
 
 message RefRecord {
@@ -88,6 +253,117 @@ message RefRecord {
 
 message ListRefsResponse {
   repeated RefRecord refs = 1;
+  string etag = 2;
+}
+
+message ViewTreeRequest {
+  string repo = 1;
+  bytes session = 2;
+  string reference = 3;
+  bytes commit = 4;
+  bytes on_behalf_of = 5;
+}
+
+message TreePath {
+  string path = 1;
+  bytes file_id = 2;
+  uint32 mode = 3;
+  bytes scope_id = 4;
+}
+
+message ViewTreeResponse {
+  bytes commit = 1;
+  repeated TreePath entries = 2;
+  string etag = 3;
+  bytes principal_id = 4;
+}
+
+message ViewFileRequest {
+  string repo = 1;
+  bytes session = 2;
+  string reference = 3;
+  bytes commit = 4;
+  string path = 5;
+  bytes on_behalf_of = 6;
+}
+
+message ViewFileResponse {
+  string path = 1;
+  bytes contents = 2;
+  uint32 mode = 3;
+  string etag = 4;
+}
+
+message ViewLogRequest {
+  string repo = 1;
+  bytes session = 2;
+  string reference = 3;
+  string path = 4;
+  string cursor = 5;
+  uint32 limit = 6;
+  bytes on_behalf_of = 7;
+}
+
+message LogRecord {
+  bytes commit = 1;
+  bytes change_id = 2;
+  bytes author = 3;
+  int64 time = 4;
+  string message = 5;
+}
+
+message ViewLogResponse {
+  repeated LogRecord entries = 1;
+  string next_cursor = 2;
+  string etag = 3;
+}
+
+message ViewDiffRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes from = 3;
+  bytes to = 4;
+  string reference = 5;
+  bytes on_behalf_of = 6;
+}
+
+message ViewDiffResponse {
+  string diff = 1;
+  string etag = 2;
+}
+
+message ViewBlameRequest {
+  string repo = 1;
+  bytes session = 2;
+  string reference = 3;
+  bytes commit = 4;
+  string path = 5;
+  bytes on_behalf_of = 6;
+}
+
+message BlameRecord {
+  bytes commit = 1;
+  bytes change_id = 2;
+  uint32 line = 3;
+  string text = 4;
+}
+
+message ViewBlameResponse {
+  repeated BlameRecord lines = 1;
+  string etag = 2;
+}
+
+message ViewCompareRequest {
+  string repo = 1;
+  bytes session = 2;
+  string left = 3;
+  string right = 4;
+  bytes on_behalf_of = 5;
+}
+
+message ViewCompareResponse {
+  string diff = 1;
+  string etag = 2;
 }
 
 message FetchRequest {
@@ -144,6 +420,110 @@ message PushResponse {
   bool ok = 1;
 }
 
+message FileEdit {
+  string path = 1;
+  bytes contents = 2;
+  bool delete = 3;
+  uint32 mode = 4;
+}
+
+message PrepareCommitRequest {
+  string repo = 1;
+  bytes session = 2;
+  string reference = 3;
+  string message = 4;
+  repeated FileEdit edits = 5;
+  bytes on_behalf_of = 6;
+  string scope = 7;
+  string idempotency_key = 8;
+  string agent = 9;
+  string model = 10;
+  string platform_session = 11;
+}
+
+message PrepareCommitResponse {
+  bytes commit_id = 1;
+  bytes change_id = 2;
+  bytes unsigned_commit = 3;
+  bytes ref_hash = 4;
+}
+
+message SubmitCommitRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes commit_id = 3;
+  bytes signature = 4;
+  string reference = 5;
+  string idempotency_key = 6;
+  bytes ref_signature = 7;
+}
+
+message SubmitCommitResponse {
+  bytes commit_id = 1;
+  string etag = 2;
+}
+
+message UpdateRefRequest {
+  string repo = 1;
+  bytes session = 2;
+  string name = 3;
+  bytes target = 4;
+  string idempotency_key = 5;
+  bytes ref_signature = 6;
+  bytes ref_hash = 7;
+}
+
+message UpdateRefResponse {
+  string etag = 1;
+}
+
+message CreateTagRequest {
+  string repo = 1;
+  bytes session = 2;
+  string name = 3;
+  bytes target = 4;
+  string idempotency_key = 5;
+  bytes ref_signature = 6;
+}
+
+message CreateTagResponse {
+  string etag = 1;
+}
+
+message MergeRequest {
+  string repo = 1;
+  bytes session = 2;
+  string source = 3;
+  string target = 4;
+  bytes signature = 5;
+  string message = 6;
+  string idempotency_key = 7;
+}
+
+message MergeResponse {
+  bytes commit_id = 1;
+}
+
+message RevertRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes commit = 3;
+  string reference = 4;
+  string idempotency_key = 5;
+  string agent = 6;
+  string platform_session = 7;
+}
+
+message CherryPickRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes commit = 3;
+  string reference = 4;
+  string idempotency_key = 5;
+  string agent = 6;
+  string platform_session = 7;
+}
+
 message SyncAccessLogRequest {
   string repo = 1;
   bytes session = 2;
@@ -152,6 +532,51 @@ message SyncAccessLogRequest {
 message SyncAccessLogResponse {
   bytes access_log = 1;
   bytes policy = 2;
+}
+
+message ListScopesRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes on_behalf_of = 3;
+}
+
+message ScopeRecord {
+  bytes id = 1;
+  string label = 2;
+  bool published = 3;
+}
+
+message ListScopesResponse {
+  repeated ScopeRecord scopes = 1;
+}
+
+message ListPrincipalsRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message PrincipalRecord {
+  bytes id = 1;
+  bytes verifying_key = 2;
+  bytes wrapping_key = 3;
+}
+
+message ListPrincipalsResponse {
+  repeated PrincipalRecord principals = 1;
+}
+
+message ListGroupsRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message GroupRecord {
+  string name = 1;
+  repeated bytes members = 2;
+}
+
+message ListGroupsResponse {
+  repeated GroupRecord groups = 1;
 }
 
 message PublishRequest {
@@ -177,9 +602,126 @@ message SchedulePublishResponse {
   bytes access_log = 1;
 }
 
+message ListSecretsRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes on_behalf_of = 3;
+}
+
+message ListSecretsResponse {
+  repeated string names = 1;
+}
+
+message RotateSecretRequest {
+  string repo = 1;
+  bytes session = 2;
+  string name = 3;
+  bytes value = 4;
+  string idempotency_key = 5;
+}
+
+message RotateSecretResponse {}
+
+message RenderSecretRequest {
+  string repo = 1;
+  bytes session = 2;
+  string name = 3;
+}
+
+message RenderSecretResponse {
+  bytes value = 1;
+}
+
+message PostStatusRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes change_id = 3;
+  bytes commit = 4;
+  string context = 5;
+  string state = 6;
+  string description = 7;
+  string idempotency_key = 8;
+}
+
+message PostStatusResponse {
+  string id = 1;
+}
+
+message ListStatusesRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes change_id = 3;
+  bytes commit = 4;
+}
+
+message StatusRecord {
+  string id = 1;
+  string context = 2;
+  string state = 3;
+  string description = 4;
+  bytes principal_id = 5;
+  int64 time = 6;
+}
+
+message ListStatusesResponse {
+  repeated StatusRecord statuses = 1;
+}
+
+message PutExtensionRequest {
+  string repo = 1;
+  bytes session = 2;
+  string namespace = 3;
+  string kind = 4;
+  string id = 5;
+  bytes scope_id = 6;
+  bytes payload = 7;
+  bytes signature = 8;
+  string idempotency_key = 9;
+}
+
+message PutExtensionResponse {
+  string id = 1;
+}
+
+message GetExtensionRequest {
+  string repo = 1;
+  bytes session = 2;
+  string namespace = 3;
+  string kind = 4;
+  string id = 5;
+  bytes on_behalf_of = 6;
+}
+
+message ExtensionRecord {
+  string namespace = 1;
+  string kind = 2;
+  string id = 3;
+  bytes scope_id = 4;
+  bytes payload = 5;
+  bytes author = 6;
+  bytes signature = 7;
+}
+
+message GetExtensionResponse {
+  ExtensionRecord object = 1;
+}
+
+message ListExtensionsRequest {
+  string repo = 1;
+  bytes session = 2;
+  string namespace = 3;
+  string kind = 4;
+  bytes on_behalf_of = 5;
+}
+
+message ListExtensionsResponse {
+  repeated ExtensionRecord objects = 1;
+}
+
 message SubscribeRequest {
   string repo = 1;
   bytes session = 2;
+  bytes on_behalf_of = 3;
 }
 
 message Event {

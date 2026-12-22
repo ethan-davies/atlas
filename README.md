@@ -2,7 +2,7 @@
 
 Atlas is a distributed version control system with content-level access control.
 
-This repository contains the object format, a local repository, dumb-storage remotes, the `atlas` CLI, and the `atlasd` server.
+This repository contains the object format, a local repository, dumb-storage remotes, the `atlas` CLI, the `atlasd` server, the public API schema, client SDKs, and a reference platform backend.
 
 ## Layout
 
@@ -14,10 +14,14 @@ This repository contains the object format, a local repository, dumb-storage rem
 - `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
 - `crates/atlas-remote` — folder, SSH, and object-store remotes
 - `crates/atlas-git` — Git import and deterministic view export
-- `crates/atlas-api` — versioned public API schema
+- `crates/atlas-api` — versioned public API schema, OpenAPI document, and generated clients
 - `crates/atlas-proto` — wire protocol client
 - `crates/atlas-server` — embeddable server library
 - `crates/atlasd` — `atlasd` server binary
+- `crates/atlas-sdk` — Rust client SDK and API conformance suite
+- `crates/atlas-platform` — reference platform backend
+- `clients/typescript` — generated TypeScript client
+- `clients/python` — generated Python client
 - `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, pull requests, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
@@ -66,6 +70,7 @@ cargo run -p atlas-cli -- pr create --source feature --target main --title "fix"
 cargo run -p atlas-cli -- pr review <id> --approve -m "lgtm"
 cargo run -p atlas-cli -- pr merge <id>
 cargo run -p atlasd -- backup --data ./atlasd-data --out ./atlasd-backup
+cargo run -p atlas-platform
 ```
 
 The server is trusted with keys for scopes that have a scheduled publish until that publish runs.

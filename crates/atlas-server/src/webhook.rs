@@ -107,6 +107,52 @@ pub fn sign_payload(secret_hex: &str, body: &[u8]) -> Result<String, Error> {
     Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
+pub fn spawn_delivery(service: std::sync::Arc<crate::service::AtlasService>) {
+    let mut rx = service.events.subscribe();
+    tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(event) => deliver_event(&service, &event).await,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+pub async fn deliver_event(service: &crate::service::AtlasService, event: &atlas_api::Event) {
+    let Ok(hosted) = service.objects.open_repo(&event.repo) else {
+        return;
+    };
+    let Ok(state) = hosted.access_state() else {
+        return;
+    };
+    let Ok(body) = serde_json::to_vec(event) else {
+        return;
+    };
+    if let Ok(hooks) = service.webhooks.all_for_repo(&event.repo) {
+        for hook in hooks {
+            let Ok(principal) = atlas_core::PrincipalId::try_from_slice(
+                &hex::decode(&hook.principal).unwrap_or_default(),
+            ) else {
+                continue;
+            };
+            let session = Session {
+                id: Vec::new(),
+                principal,
+                actor: principal,
+                expiry: i64::MAX,
+                token: None,
+                key_link: String::new(),
+            };
+            if !crate::events::visible_to(event, &state, &session) {
+                continue;
+            }
+            let _ = deliver(&hook, &body).await;
+        }
+    }
+}
+
 pub async fn deliver(hook: &Webhook, body: &[u8]) -> Result<(), Error> {
     let signature = sign_payload(&hook.secret, body)?;
     let client = reqwest::Client::new();

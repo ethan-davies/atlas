@@ -1,116 +1,145 @@
+use std::convert::Infallible;
 use std::sync::Arc;
 
-use atlas_api::atlas_server::Atlas;
+use atlas_api::schema::{http_path, rpc_names, streaming_rpcs};
 use atlas_api::*;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::post;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use futures_util::stream::Stream;
 use tonic::Request;
 
 use crate::service::AtlasService;
 
 pub fn router(service: Arc<AtlasService>) -> Router {
-    Router::new()
-        .route("/v1/health", post(health))
-        .route("/v1/challenge", post(challenge))
-        .route("/v1/authenticate", post(authenticate))
-        .route("/v1/exchange_token", post(exchange_token))
-        .route("/v1/refresh", post(refresh))
-        .route("/v1/revoke_session", post(revoke_session))
-        .route("/v1/list_refs", post(list_refs))
-        .route("/v1/fetch", post(fetch))
-        .route("/v1/push", post(push))
-        .route("/v1/sync_access_log", post(sync_access_log))
-        .route("/v1/publish", post(publish))
-        .route("/v1/schedule_publish", post(schedule_publish))
-        .route("/v1/register_webhook", post(register_webhook))
-        .route("/v1/list_webhooks", post(list_webhooks))
-        .route("/v1/audit_log", post(audit_log))
-        .route("/v1/backup", post(backup))
-        .route("/v1/server_principal", post(server_principal))
-        .route("/v1/create_pull_request", post(create_pull_request))
-        .route("/v1/list_pull_requests", post(list_pull_requests))
-        .route("/v1/get_pull_request", post(get_pull_request))
-        .route("/v1/comment_pull_request", post(comment_pull_request))
-        .route("/v1/review_pull_request", post(review_pull_request))
-        .route("/v1/merge_pull_request", post(merge_pull_request))
-        .with_state(service)
+    let mut router = Router::new()
+        .route("/v1/openapi.json", get(openapi))
+        .route("/v1/subscribe", post(subscribe));
+    for rpc in rpc_names(atlas_api::SCHEMA_PROTO) {
+        if streaming_rpcs().contains(&rpc.as_str()) {
+            continue;
+        }
+        let path = http_path(&rpc);
+        router = router.route(&path, post(dispatch_named));
+    }
+    router.with_state(service)
 }
 
-async fn dispatch<Req, Resp, F, Fut>(
-    service: Arc<AtlasService>,
-    request: Req,
-    call: F,
-) -> Result<Json<Resp>, StatusCode>
-where
-    Req: Send + 'static,
-    Resp: Serialize,
-    F: FnOnce(Arc<AtlasService>, Request<Req>) -> Fut,
-    Fut: std::future::Future<Output = Result<tonic::Response<Resp>, tonic::Status>>,
-{
-    match call(service, Request::new(request)).await {
-        Ok(response) => Ok(Json(response.into_inner())),
-        Err(status) if status.code() == tonic::Code::NotFound => Err(StatusCode::NOT_FOUND),
-        Err(_) => Err(StatusCode::BAD_REQUEST),
+async fn openapi() -> Json<serde_json::Value> {
+    Json(serde_json::from_str(&atlas_api::openapi_document()).unwrap_or(serde_json::json!({})))
+}
+
+async fn dispatch_named(
+    State(service): State<Arc<AtlasService>>,
+    uri: axum::http::Uri,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let path = uri.path();
+    macro_rules! call {
+        ($req:ty, $method:ident) => {{
+            let request: $req =
+                serde_json::from_value(body).map_err(|_| StatusCode::BAD_REQUEST)?;
+            match service.$method(Request::new(request)).await {
+                Ok(response) => {
+                    return Ok(Json(
+                        serde_json::to_value(response.into_inner())
+                            .map_err(|_| StatusCode::BAD_REQUEST)?,
+                    ));
+                }
+                Err(status) if status.code() == tonic::Code::NotFound => {
+                    return Err(StatusCode::NOT_FOUND);
+                }
+                Err(_) => return Err(StatusCode::BAD_REQUEST),
+            }
+        }};
+    }
+    match path {
+        "/v1/health" => call!(HealthRequest, health),
+        "/v1/metrics" => call!(MetricsRequest, metrics),
+        "/v1/challenge" => call!(ChallengeRequest, challenge),
+        "/v1/authenticate" => call!(AuthenticateRequest, authenticate),
+        "/v1/exchange_token" => call!(ExchangeTokenRequest, exchange_token),
+        "/v1/refresh" => call!(RefreshRequest, refresh),
+        "/v1/revoke_session" => call!(RevokeSessionRequest, revoke_session),
+        "/v1/introspect" => call!(IntrospectRequest, introspect),
+        "/v1/link_user_key" => call!(LinkUserKeyRequest, link_user_key),
+        "/v1/create_delegation" => call!(CreateDelegationRequest, create_delegation),
+        "/v1/exchange_delegation" => call!(ExchangeDelegationRequest, exchange_delegation),
+        "/v1/create_repository" => call!(CreateRepositoryRequest, create_repository),
+        "/v1/list_repositories" => call!(ListRepositoriesRequest, list_repositories),
+        "/v1/get_repository" => call!(GetRepositoryRequest, get_repository),
+        "/v1/update_repository" => call!(UpdateRepositoryRequest, update_repository),
+        "/v1/delete_repository" => call!(DeleteRepositoryRequest, delete_repository),
+        "/v1/list_refs" => call!(ListRefsRequest, list_refs),
+        "/v1/view_tree" => call!(ViewTreeRequest, view_tree),
+        "/v1/view_file" => call!(ViewFileRequest, view_file),
+        "/v1/view_log" => call!(ViewLogRequest, view_log),
+        "/v1/view_diff" => call!(ViewDiffRequest, view_diff),
+        "/v1/view_blame" => call!(ViewBlameRequest, view_blame),
+        "/v1/view_compare" => call!(ViewCompareRequest, view_compare),
+        "/v1/fetch" => call!(FetchRequest, fetch),
+        "/v1/push" => call!(PushRequest, push),
+        "/v1/prepare_commit" => call!(PrepareCommitRequest, prepare_commit),
+        "/v1/submit_commit" => call!(SubmitCommitRequest, submit_commit),
+        "/v1/update_ref" => call!(UpdateRefRequest, update_ref),
+        "/v1/create_tag" => call!(CreateTagRequest, create_tag),
+        "/v1/merge" => call!(MergeRequest, merge),
+        "/v1/revert" => call!(RevertRequest, revert),
+        "/v1/cherry_pick" => call!(CherryPickRequest, cherry_pick),
+        "/v1/sync_access_log" => call!(SyncAccessLogRequest, sync_access_log),
+        "/v1/list_scopes" => call!(ListScopesRequest, list_scopes),
+        "/v1/list_principals" => call!(ListPrincipalsRequest, list_principals),
+        "/v1/list_groups" => call!(ListGroupsRequest, list_groups),
+        "/v1/publish" => call!(PublishRequest, publish),
+        "/v1/schedule_publish" => call!(SchedulePublishRequest, schedule_publish),
+        "/v1/list_secrets" => call!(ListSecretsRequest, list_secrets),
+        "/v1/rotate_secret" => call!(RotateSecretRequest, rotate_secret),
+        "/v1/render_secret" => call!(RenderSecretRequest, render_secret),
+        "/v1/post_status" => call!(PostStatusRequest, post_status),
+        "/v1/list_statuses" => call!(ListStatusesRequest, list_statuses),
+        "/v1/put_extension" => call!(PutExtensionRequest, put_extension),
+        "/v1/get_extension" => call!(GetExtensionRequest, get_extension),
+        "/v1/list_extensions" => call!(ListExtensionsRequest, list_extensions),
+        "/v1/register_webhook" => call!(RegisterWebhookRequest, register_webhook),
+        "/v1/list_webhooks" => call!(ListWebhooksRequest, list_webhooks),
+        "/v1/audit_log" => call!(AuditLogRequest, audit_log),
+        "/v1/backup" => call!(BackupRequest, backup),
+        "/v1/server_principal" => call!(ServerPrincipalRequest, server_principal),
+        "/v1/create_pull_request" => call!(CreatePullRequestRequest, create_pull_request),
+        "/v1/list_pull_requests" => call!(ListPullRequestsRequest, list_pull_requests),
+        "/v1/get_pull_request" => call!(GetPullRequestRequest, get_pull_request),
+        "/v1/comment_pull_request" => call!(CommentPullRequestRequest, comment_pull_request),
+        "/v1/review_pull_request" => call!(ReviewPullRequestRequest, review_pull_request),
+        "/v1/merge_pull_request" => call!(MergePullRequestRequest, merge_pull_request),
+        _ => Err(StatusCode::NOT_FOUND),
     }
 }
 
-macro_rules! json_rpc {
-    ($name:ident, $req:ty, $method:ident) => {
-        async fn $name(
-            State(service): State<Arc<AtlasService>>,
-            Json(request): Json<$req>,
-        ) -> Result<Json<impl Serialize>, StatusCode> {
-            dispatch(service, request, |service, request| async move {
-                service.$method(request).await
-            })
-            .await
+async fn subscribe(
+    State(service): State<Arc<AtlasService>>,
+    Json(request): Json<SubscribeRequest>,
+) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, StatusCode> {
+    let response = service
+        .subscribe(Request::new(request))
+        .await
+        .map_err(|status| {
+            if status.code() == tonic::Code::NotFound {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::BAD_REQUEST
+            }
+        })?;
+    let mut inner = response.into_inner();
+    let stream = async_stream::stream! {
+        while let Some(item) = tokio_stream::StreamExt::next(&mut inner).await {
+            if let Ok(event) = item
+                && let Ok(data) = serde_json::to_string(&event)
+            {
+                yield Ok(SseEvent::default().data(data));
+            }
         }
     };
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
-
-json_rpc!(health, HealthRequest, health);
-json_rpc!(challenge, ChallengeRequest, challenge);
-json_rpc!(authenticate, AuthenticateRequest, authenticate);
-json_rpc!(exchange_token, ExchangeTokenRequest, exchange_token);
-json_rpc!(refresh, RefreshRequest, refresh);
-json_rpc!(revoke_session, RevokeSessionRequest, revoke_session);
-json_rpc!(list_refs, ListRefsRequest, list_refs);
-json_rpc!(fetch, FetchRequest, fetch);
-json_rpc!(push, PushRequest, push);
-json_rpc!(sync_access_log, SyncAccessLogRequest, sync_access_log);
-json_rpc!(publish, PublishRequest, publish);
-json_rpc!(schedule_publish, SchedulePublishRequest, schedule_publish);
-json_rpc!(register_webhook, RegisterWebhookRequest, register_webhook);
-json_rpc!(list_webhooks, ListWebhooksRequest, list_webhooks);
-json_rpc!(audit_log, AuditLogRequest, audit_log);
-json_rpc!(backup, BackupRequest, backup);
-json_rpc!(server_principal, ServerPrincipalRequest, server_principal);
-json_rpc!(
-    create_pull_request,
-    CreatePullRequestRequest,
-    create_pull_request
-);
-json_rpc!(
-    list_pull_requests,
-    ListPullRequestsRequest,
-    list_pull_requests
-);
-json_rpc!(get_pull_request, GetPullRequestRequest, get_pull_request);
-json_rpc!(
-    comment_pull_request,
-    CommentPullRequestRequest,
-    comment_pull_request
-);
-json_rpc!(
-    review_pull_request,
-    ReviewPullRequestRequest,
-    review_pull_request
-);
-json_rpc!(
-    merge_pull_request,
-    MergePullRequestRequest,
-    merge_pull_request
-);

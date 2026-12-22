@@ -1,3 +1,5 @@
+use std::sync::{Arc, RwLock};
+
 use atlas_accesslog::AccessState;
 use atlas_api::Event;
 use atlas_core::PrincipalId;
@@ -5,11 +7,13 @@ use tokio::sync::broadcast;
 
 use crate::access::can_read_scope;
 use crate::config::{random_bytes, unix_time};
+use crate::ext::EventSink;
 use crate::session::Session;
 
 #[derive(Clone)]
 pub struct EventBus {
     tx: broadcast::Sender<Event>,
+    sink: Arc<RwLock<Option<Arc<dyn EventSink>>>>,
 }
 
 impl Default for EventBus {
@@ -21,7 +25,14 @@ impl Default for EventBus {
 impl EventBus {
     pub fn new() -> Self {
         let (tx, _) = broadcast::channel(256);
-        Self { tx }
+        Self {
+            tx,
+            sink: Arc::new(RwLock::new(None)),
+        }
+    }
+
+    pub fn set_sink(&self, sink: Arc<dyn EventSink>) {
+        *self.sink.write().expect("event sink") = Some(sink);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -36,6 +47,13 @@ impl EventBus {
             payload,
             time: unix_time(),
         };
+        self.publish(event);
+    }
+
+    pub fn publish(&self, event: Event) {
+        if let Some(sink) = self.sink.read().expect("event sink").clone() {
+            sink.emit(&event);
+        }
         let _ = self.tx.send(event);
     }
 }

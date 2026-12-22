@@ -43,6 +43,32 @@ pub fn load_commit(
     Ok(commit)
 }
 
+pub fn replay_view(
+    store: &ObjectStore,
+    access: &atlas_accesslog::AccessState,
+    keys: &BTreeMap<ScopeId, ScopeKeys>,
+    principal: PrincipalId,
+    id: CommitId,
+) -> Result<ViewTree, Error> {
+    let mut chain = Vec::new();
+    let mut current = Some(id);
+    while let Some(commit_id) = current {
+        chain.push(commit_id);
+        current = load_commit(store, access, commit_id)?
+            .parents
+            .first()
+            .copied();
+    }
+    let mut view = ViewTree::default();
+    for commit_id in chain.into_iter().rev() {
+        let commit = load_commit(store, access, commit_id)?;
+        let opened = open_commit_layers(store, access, keys, &commit)?;
+        apply_opened_layers(&mut view, &opened)?;
+        apply_history_cuts(store, access, keys, principal, commit_id, &mut view)?;
+    }
+    Ok(view)
+}
+
 pub fn view_at(
     store: &ObjectStore,
     index: &Index,

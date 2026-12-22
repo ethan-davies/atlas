@@ -95,6 +95,7 @@ impl Repository {
             reuse: None,
             time: Some(commit.time),
             allow_empty: true,
+            provenance: None,
         })?;
         self.index.put_git_import(
             &commit.git_sha,

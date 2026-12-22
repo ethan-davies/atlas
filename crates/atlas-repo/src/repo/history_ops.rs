@@ -129,6 +129,7 @@ impl Repository {
             reuse: None,
             time: None,
             allow_empty: false,
+            provenance: None,
         })?;
         let current = self.working_view()?;
         self.materialize_view(&current, &merged.view)?;
@@ -180,6 +181,7 @@ impl Repository {
             reuse: None,
             time: None,
             allow_empty: false,
+            provenance: None,
         })?;
         let branch = self.head_branch()?;
         self.update_ref(&branch, Some(id))?;

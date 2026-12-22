@@ -70,6 +70,7 @@ pub fn rebase_onto(repo: &mut Repository, upstream: CommitId) -> Result<CommitId
             reuse: Some(&reuse),
             time: None,
             allow_empty: false,
+            provenance: None,
         })?;
         new_parent = new_id;
         new_parent_view = merged.view;

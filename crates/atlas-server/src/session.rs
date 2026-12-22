@@ -1,21 +1,25 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use atlas_core::{PrincipalId, ScopeId};
 use atlas_proto::CapabilityToken;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{random_bytes, unix_time};
+use crate::defaults::FileMetadata;
 use crate::error::Error;
+use crate::ext::MetadataStore;
 
 #[derive(Clone, Debug)]
 pub struct Session {
     pub id: Vec<u8>,
     pub principal: PrincipalId,
+    pub actor: PrincipalId,
     pub expiry: i64,
     pub token: Option<CapabilityToken>,
+    pub key_link: String,
 }
 
 impl Session {
@@ -51,12 +55,20 @@ pub struct SessionStore {
     ttl: i64,
     revoked_path: PathBuf,
     challenges: Mutex<HashMap<Vec<u8>, (String, PrincipalId, i64)>>,
-    sessions: Mutex<HashMap<Vec<u8>, Session>>,
+    metadata: Arc<dyn MetadataStore>,
     revoked_tokens: Mutex<Vec<Vec<u8>>>,
 }
 
 impl SessionStore {
     pub fn open(dir: &Path, ttl: i64) -> Result<Self, Error> {
+        Self::open_with(dir, ttl, Arc::new(FileMetadata::open(dir)?))
+    }
+
+    pub fn open_with(
+        dir: &Path,
+        ttl: i64,
+        metadata: Arc<dyn MetadataStore>,
+    ) -> Result<Self, Error> {
         fs::create_dir_all(dir)?;
         let revoked_path = dir.join("revoked_tokens.json");
         let revoked = if revoked_path.exists() {
@@ -72,9 +84,13 @@ impl SessionStore {
             ttl,
             revoked_path,
             challenges: Mutex::new(HashMap::new()),
-            sessions: Mutex::new(HashMap::new()),
+            metadata,
             revoked_tokens: Mutex::new(revoked),
         })
+    }
+
+    pub fn set_metadata(&mut self, metadata: Arc<dyn MetadataStore>) {
+        self.metadata = metadata;
     }
 
     pub fn issue_challenge(&self, repo: &str, principal: PrincipalId) -> Result<Vec<u8>, Error> {
@@ -112,22 +128,38 @@ impl SessionStore {
         {
             return Err(Error::Unauthorized);
         }
+        self.create_as(principal, principal, token, String::new())
+    }
+
+    pub fn create_as(
+        &self,
+        principal: PrincipalId,
+        actor: PrincipalId,
+        token: Option<CapabilityToken>,
+        key_link: String,
+    ) -> Result<Session, Error> {
+        if let Some(token) = &token
+            && self.is_revoked(&token.id)
+        {
+            return Err(Error::Unauthorized);
+        }
         let session = Session {
             id: random_bytes::<32>()?.to_vec(),
             principal,
+            actor,
             expiry: unix_time() + self.ttl,
             token,
+            key_link,
         };
-        self.sessions
-            .lock()
-            .expect("sessions")
-            .insert(session.id.clone(), session.clone());
+        self.metadata.put_session(&session)?;
         Ok(session)
     }
 
     pub fn get(&self, id: &[u8]) -> Result<Session, Error> {
-        let sessions = self.sessions.lock().expect("sessions");
-        let session = sessions.get(id).cloned().ok_or(Error::Unauthorized)?;
+        let session = self
+            .metadata
+            .get_session(id)
+            .map_err(|_| Error::Unauthorized)?;
         if unix_time() >= session.expiry {
             return Err(Error::Unauthorized);
         }
@@ -140,8 +172,10 @@ impl SessionStore {
     }
 
     pub fn refresh(&self, id: &[u8]) -> Result<Session, Error> {
-        let mut sessions = self.sessions.lock().expect("sessions");
-        let session = sessions.get_mut(id).ok_or(Error::Unauthorized)?;
+        let mut session = self
+            .metadata
+            .get_session(id)
+            .map_err(|_| Error::Unauthorized)?;
         if unix_time() >= session.expiry {
             return Err(Error::Unauthorized);
         }
@@ -151,16 +185,16 @@ impl SessionStore {
             return Err(Error::Unauthorized);
         }
         session.expiry = unix_time() + self.ttl;
-        Ok(session.clone())
+        self.metadata.put_session(&session)?;
+        Ok(session)
     }
 
     pub fn revoke(&self, id: &[u8]) {
-        let mut sessions = self.sessions.lock().expect("sessions");
-        if let Some(session) = sessions.remove(id)
-            && let Some(token) = session.token
-        {
-            drop(sessions);
-            let _ = self.revoke_token(token.id);
+        if let Ok(session) = self.metadata.get_session(id) {
+            let _ = self.metadata.delete_session(id);
+            if let Some(token) = session.token {
+                let _ = self.revoke_token(token.id);
+            }
         }
     }
 

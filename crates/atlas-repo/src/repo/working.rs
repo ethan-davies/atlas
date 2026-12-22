@@ -45,6 +45,7 @@ impl Repository {
                 reuse: None,
                 time: None,
                 allow_empty: false,
+                provenance: None,
             })?;
             self.index.set_meta("pending_commit", &id.to_string())?;
         }

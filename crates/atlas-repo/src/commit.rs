@@ -131,16 +131,28 @@ pub struct CommitInput<'a> {
     pub reuse: Option<&'a BTreeMap<ScopeId, LayerRef>>,
     pub time: Option<i64>,
     pub allow_empty: bool,
+    pub provenance: Option<atlas_core::Provenance>,
 }
 
 pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
+    let store = input.store;
+    let access = input.access;
+    let secret = input.secret;
+    let mut commit = build_unsigned_commit(input)?;
+    let id = commit_id(&commit)?;
+    commit.signature = Some(sign(secret, id.as_bytes()).as_bytes().to_vec());
+    let stored = store.put_commit(&commit)?;
+    load_commit(store, access, stored)?;
+    Ok(stored)
+}
+
+pub fn build_unsigned_commit(input: CommitInput<'_>) -> Result<Commit, Error> {
     let CommitInput {
         store,
         access,
         keys,
         policy,
         author,
-        secret,
         change_id,
         parents,
         parent_view,
@@ -149,6 +161,8 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         reuse,
         time,
         allow_empty,
+        provenance,
+        ..
     } = input;
     let writers = writers_at(store, access, keys, parents.first().copied())?;
     let paths: BTreeSet<_> = parent_view
@@ -246,7 +260,7 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         return Err(Error::NothingToCommit);
     }
 
-    let mut commit = Commit {
+    Ok(Commit {
         version: FORMAT_VERSION,
         change_id,
         parents,
@@ -255,14 +269,9 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         author,
         time: time.unwrap_or_else(unix_time),
         message,
-        provenance: None,
+        provenance,
         signature: None,
-    };
-    let id = commit_id(&commit)?;
-    commit.signature = Some(sign(secret, id.as_bytes()).as_bytes().to_vec());
-    let stored = store.put_commit(&commit)?;
-    load_commit(store, access, stored)?;
-    Ok(stored)
+    })
 }
 
 pub fn scoped_entries(view: &ViewTree, scope_id: ScopeId) -> Vec<TreeEntry> {

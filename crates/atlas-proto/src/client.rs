@@ -113,6 +113,7 @@ impl Client {
             .list_refs(ListRefsRequest {
                 repo: self.url.repo.clone(),
                 session: self.session.clone(),
+                on_behalf_of: Vec::new(),
             })
             .await?
             .into_inner())

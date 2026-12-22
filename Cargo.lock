@@ -124,6 +124,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
+name = "async-stream"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5a71a6f37880a80d1d7f19efd781e4b5de42c88f0722cc13bcb6cc2cfe8476"
+dependencies = [
+ "async-stream-impl",
+ "futures-core",
+ "pin-project-lite",
+]
+
+[[package]]
+name = "async-stream-impl"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c7c24de15d275a1ecfd47a380fb4d5ec9bfe0933f309ed5e705b775596a3574d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "async-trait"
 version = "0.1.92"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -151,10 +173,10 @@ dependencies = [
 name = "atlas-api"
 version = "0.1.0"
 dependencies = [
- "hex",
  "prost",
  "protox",
  "serde",
+ "serde_json",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
@@ -229,6 +251,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-platform"
+version = "0.1.0"
+dependencies = [
+ "atlas-api",
+ "atlas-crypto",
+ "atlas-repo",
+ "atlas-sdk",
+ "atlas-server",
+ "axum",
+ "hex",
+ "hmac 0.12.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "atlas-policy"
 version = "0.1.0"
 dependencies = [
@@ -247,7 +289,6 @@ dependencies = [
  "atlas-core",
  "atlas-crypto",
  "cbor2",
- "hex",
  "reqwest",
  "serde_bytes",
  "serde_json",
@@ -294,19 +335,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-sdk"
+version = "0.1.0"
+dependencies = [
+ "atlas-api",
+ "atlas-core",
+ "atlas-crypto",
+ "atlas-repo",
+ "futures-util",
+ "hex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "atlas-server"
 version = "0.1.0"
 dependencies = [
+ "async-stream",
  "atlas-accesslog",
  "atlas-api",
  "atlas-core",
  "atlas-crypto",
+ "atlas-diff",
+ "atlas-policy",
  "atlas-proto",
  "atlas-remote",
  "atlas-repo",
  "atlas-store",
  "atlas-testkit",
  "axum",
+ "blake3",
+ "futures-util",
  "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",

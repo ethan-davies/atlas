@@ -170,6 +170,21 @@ impl ObjectStore {
         Ok(id)
     }
 
+    pub fn replace_commit(&self, commit: &Commit) -> Result<CommitId, Error> {
+        let id = commit_id(commit)?;
+        let bytes = commit.encode()?;
+        self.write_replace("commits", &id.to_string(), &bytes)?;
+        Ok(id)
+    }
+
+    pub fn delete_commit(&self, id: CommitId) -> Result<(), Error> {
+        let path = self.object_path("commits", &id.to_string())?;
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        Ok(())
+    }
+
     pub fn get_commit(&self, id: CommitId) -> Result<Commit, Error> {
         let bytes = self.read("commits", &id.to_string())?;
         let commit = Commit::decode(&bytes)?;

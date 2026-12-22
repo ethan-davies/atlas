@@ -101,6 +101,7 @@ impl Repository {
             reuse: None,
             time: None,
             allow_empty: false,
+            provenance: None,
         })?;
         self.index.delete_meta("detached_head")?;
         let branch = self.head_branch()?;

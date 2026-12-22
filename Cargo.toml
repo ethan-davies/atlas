@@ -16,6 +16,8 @@ members = [
     "crates/atlasd",
     "crates/atlas-cli",
     "crates/atlas-testkit",
+    "crates/atlas-sdk",
+    "crates/atlas-platform",
 ]
 exclude = ["fuzz"]
 
@@ -37,6 +39,7 @@ atlas-policy = { path = "crates/atlas-policy" }
 atlas-proto = { path = "crates/atlas-proto" }
 atlas-remote = { path = "crates/atlas-remote" }
 atlas-repo = { path = "crates/atlas-repo" }
+atlas-sdk = { path = "crates/atlas-sdk" }
 atlas-server = { path = "crates/atlas-server" }
 atlas-store = { path = "crates/atlas-store" }
 atlas-testkit = { path = "crates/atlas-testkit" }
@@ -74,7 +77,7 @@ tonic-prost-build = "0.14"
 axum = "0.8"
 hmac = "0.12"
 tracing = "0.1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"] }
 zeroize = { version = "1", features = ["derive"] }
 

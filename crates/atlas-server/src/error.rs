@@ -64,3 +64,9 @@ impl From<atlas_remote::Error> for Error {
         Self::Message(err.to_string())
     }
 }
+
+impl From<atlas_policy::Error> for Error {
+    fn from(err: atlas_policy::Error) -> Self {
+        Self::Message(err.to_string())
+    }
+}
