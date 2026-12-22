@@ -30,6 +30,12 @@ pub fn router(service: Arc<AtlasService>) -> Router {
         .route("/v1/audit_log", post(audit_log))
         .route("/v1/backup", post(backup))
         .route("/v1/server_principal", post(server_principal))
+        .route("/v1/create_pull_request", post(create_pull_request))
+        .route("/v1/list_pull_requests", post(list_pull_requests))
+        .route("/v1/get_pull_request", post(get_pull_request))
+        .route("/v1/comment_pull_request", post(comment_pull_request))
+        .route("/v1/review_pull_request", post(review_pull_request))
+        .route("/v1/merge_pull_request", post(merge_pull_request))
         .with_state(service)
 }
 
@@ -82,3 +88,29 @@ json_rpc!(list_webhooks, ListWebhooksRequest, list_webhooks);
 json_rpc!(audit_log, AuditLogRequest, audit_log);
 json_rpc!(backup, BackupRequest, backup);
 json_rpc!(server_principal, ServerPrincipalRequest, server_principal);
+json_rpc!(
+    create_pull_request,
+    CreatePullRequestRequest,
+    create_pull_request
+);
+json_rpc!(
+    list_pull_requests,
+    ListPullRequestsRequest,
+    list_pull_requests
+);
+json_rpc!(get_pull_request, GetPullRequestRequest, get_pull_request);
+json_rpc!(
+    comment_pull_request,
+    CommentPullRequestRequest,
+    comment_pull_request
+);
+json_rpc!(
+    review_pull_request,
+    ReviewPullRequestRequest,
+    review_pull_request
+);
+json_rpc!(
+    merge_pull_request,
+    MergePullRequestRequest,
+    merge_pull_request
+);

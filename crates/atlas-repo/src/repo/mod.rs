@@ -3,6 +3,7 @@ mod git;
 mod groups;
 mod history_ops;
 mod lifecycle;
+mod pull;
 mod refs;
 mod remote;
 mod secrets;
@@ -34,6 +35,7 @@ pub(crate) const POLICY_FILE: &str = "policy.toml";
 pub use git::{
     ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit, ImportMapping,
 };
+pub use pull::{PullCommentInfo, PullCreate, PullRequestInfo};
 
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -195,6 +197,10 @@ impl Repository {
 
     pub fn principal_id(&self) -> atlas_core::PrincipalId {
         self.keys_principal.id
+    }
+
+    pub fn signing_secret(&self) -> &atlas_crypto::SigningSecret {
+        &self.keys_principal.secret
     }
 
     pub(crate) fn restore_op(&mut self, id: i64) -> Result<i64, Error> {

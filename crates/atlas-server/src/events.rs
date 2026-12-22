@@ -46,7 +46,9 @@ pub fn visible_to(event: &Event, state: &AccessState, session: &Session) -> bool
     {
         return session.allows_ref(name);
     }
-    if (event.kind.starts_with("scope.") || event.kind.starts_with("publish."))
+    if (event.kind.starts_with("scope.")
+        || event.kind.starts_with("publish.")
+        || event.kind.starts_with("pr."))
         && event.payload.len() == 16
         && let Ok(scope) = atlas_core::ScopeId::try_from_slice(&event.payload)
     {

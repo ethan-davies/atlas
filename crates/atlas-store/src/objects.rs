@@ -3,8 +3,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use atlas_core::{
-    BlobId, Commit, CommitId, Commitment, LayerSealed, TreeEntry, commit_id, decode_tree,
-    encode_tree, tree_id,
+    BlobId, CommentId, Commit, CommitId, Commitment, LayerSealed, PullRequest, PullRequestComment,
+    PullRequestId, TreeEntry, commit_id, decode_tree, encode_tree, tree_id,
 };
 
 use crate::error::Error;
@@ -17,7 +17,7 @@ pub struct ObjectStore {
 impl ObjectStore {
     pub fn open(atlas_dir: &Path) -> Result<Self, Error> {
         let root = atlas_dir.join("store");
-        for kind in ["blobs", "layers", "commits", "trees"] {
+        for kind in ["blobs", "layers", "commits", "trees", "prs", "comments"] {
             fs::create_dir_all(root.join(kind))?;
         }
         Ok(Self { root })
@@ -84,6 +84,62 @@ impl ObjectStore {
         self.list_ids("commits")?
             .into_iter()
             .map(|hex| parse_id(&hex).map(CommitId::from_bytes))
+            .collect()
+    }
+
+    pub fn put_pull(&self, pull: &PullRequest) -> Result<(), Error> {
+        let bytes = pull.encode()?;
+        self.write_replace("prs", &pull.id.to_string(), &bytes)
+    }
+
+    pub fn get_pull(&self, id: PullRequestId) -> Result<PullRequest, Error> {
+        let bytes = self.read("prs", &id.to_string())?;
+        let pull = PullRequest::decode(&bytes)?;
+        if pull.id != id {
+            return Err(Error::Corrupt {
+                kind: "pull",
+                id: id.to_string(),
+            });
+        }
+        Ok(pull)
+    }
+
+    pub fn has_pull(&self, id: PullRequestId) -> Result<bool, Error> {
+        Ok(self.object_path("prs", &id.to_string())?.exists())
+    }
+
+    pub fn list_pulls(&self) -> Result<Vec<PullRequestId>, Error> {
+        self.list_ids("prs")?
+            .into_iter()
+            .map(|hex| parse_id16(&hex).map(PullRequestId::from_bytes))
+            .collect()
+    }
+
+    pub fn put_comment(&self, comment: &PullRequestComment) -> Result<(), Error> {
+        let bytes = comment.encode()?;
+        self.write_if_absent("comments", &comment.id.to_string(), &bytes)
+    }
+
+    pub fn get_comment(&self, id: CommentId) -> Result<PullRequestComment, Error> {
+        let bytes = self.read("comments", &id.to_string())?;
+        let comment = PullRequestComment::decode(&bytes)?;
+        if comment.id != id {
+            return Err(Error::Corrupt {
+                kind: "comment",
+                id: id.to_string(),
+            });
+        }
+        Ok(comment)
+    }
+
+    pub fn has_comment(&self, id: CommentId) -> Result<bool, Error> {
+        Ok(self.object_path("comments", &id.to_string())?.exists())
+    }
+
+    pub fn list_comments(&self) -> Result<Vec<CommentId>, Error> {
+        self.list_ids("comments")?
+            .into_iter()
+            .map(|hex| parse_id16(&hex).map(CommentId::from_bytes))
             .collect()
     }
 
@@ -239,6 +295,14 @@ impl ObjectStore {
 }
 
 fn parse_id(hex_id: &str) -> Result<[u8; 32], Error> {
+    let bytes =
+        hex::decode(hex_id).map_err(|_| Error::Index(format!("invalid object id {hex_id}")))?;
+    bytes
+        .try_into()
+        .map_err(|_| Error::Index(format!("invalid object id {hex_id}")))
+}
+
+fn parse_id16(hex_id: &str) -> Result<[u8; 16], Error> {
     let bytes =
         hex::decode(hex_id).map_err(|_| Error::Index(format!("invalid object id {hex_id}")))?;
     bytes

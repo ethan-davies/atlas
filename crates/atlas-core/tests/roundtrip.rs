@@ -1,8 +1,12 @@
 use atlas_core::layer_commitment;
 use atlas_core::{
-    Commit, Error, FORMAT_VERSION, LayerPlain, LayerSealed, Op, Ref, Scope, decode, encode,
+    CommentPlain, Commit, Error, FORMAT_VERSION, LayerPlain, LayerSealed, Op, PullRequest,
+    PullRequestComment, PullRequestPlain, Ref, Scope, decode, encode,
 };
-use atlas_testkit::{sample_commit, sample_layer, sample_ref, sample_scope, sample_sealed};
+use atlas_testkit::{
+    sample_comment, sample_comment_plain, sample_commit, sample_layer, sample_pull,
+    sample_pull_plain, sample_ref, sample_scope, sample_sealed,
+};
 
 #[test]
 fn objects_round_trip() {
@@ -35,6 +39,24 @@ fn objects_round_trip() {
         file_id: atlas_core::FileId::from_bytes([1; 16]),
     };
     assert_eq!(Op::decode(&op.encode().unwrap()).unwrap(), op);
+
+    let pull = sample_pull();
+    assert_eq!(PullRequest::decode(&pull.encode().unwrap()).unwrap(), pull);
+    let plain = sample_pull_plain();
+    assert_eq!(
+        PullRequestPlain::decode(&plain.encode().unwrap()).unwrap(),
+        plain
+    );
+    let comment = sample_comment();
+    assert_eq!(
+        PullRequestComment::decode(&comment.encode().unwrap()).unwrap(),
+        comment
+    );
+    let comment_plain = sample_comment_plain();
+    assert_eq!(
+        CommentPlain::decode(&comment_plain.encode().unwrap()).unwrap(),
+        comment_plain
+    );
 }
 
 #[test]

@@ -2,7 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use atlas_accesslog::{AccessState, decode_log, encode_log, verify_and_replay};
-use atlas_core::{Commit, CommitId, Commitment, LayerSealed, Ref};
+use atlas_core::{
+    CommentId, Commit, CommitId, Commitment, LayerSealed, PullRequest, PullRequestComment,
+    PullRequestId, Ref,
+};
 use atlas_remote::FolderStore;
 use atlas_store::ObjectStore;
 
@@ -134,5 +137,37 @@ impl HostedRepo {
     pub fn write_secrets(&self, bytes: &[u8]) -> Result<(), Error> {
         fs::write(self.root.join("secrets.sealed"), bytes)?;
         Ok(())
+    }
+
+    pub fn put_pull_bytes(&self, bytes: &[u8]) -> Result<PullRequestId, Error> {
+        let pull = PullRequest::decode(bytes)?;
+        self.store.put_pull(&pull)?;
+        Ok(pull.id)
+    }
+
+    pub fn get_pull(&self, id: PullRequestId) -> Result<PullRequest, Error> {
+        Ok(self.store.get_pull(id)?)
+    }
+
+    pub fn list_pulls(&self) -> Result<Vec<PullRequest>, Error> {
+        let mut pulls = Vec::new();
+        for id in self.store.list_pulls()? {
+            pulls.push(self.store.get_pull(id)?);
+        }
+        Ok(pulls)
+    }
+
+    pub fn put_comment_bytes(&self, bytes: &[u8]) -> Result<CommentId, Error> {
+        let comment = PullRequestComment::decode(bytes)?;
+        self.store.put_comment(&comment)?;
+        Ok(comment.id)
+    }
+
+    pub fn list_comments(&self) -> Result<Vec<PullRequestComment>, Error> {
+        let mut comments = Vec::new();
+        for id in self.store.list_comments()? {
+            comments.push(self.store.get_comment(id)?);
+        }
+        Ok(comments)
     }
 }

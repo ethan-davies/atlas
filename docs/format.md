@@ -126,6 +126,56 @@ Envelope keys: `0` recipient kind (0 principal, 1 group), `1` recipient ID, `2` 
 
 Flag bits: 1 fast-forward only, 2 require review, 4 protected, 8 immutable.
 
+### PullRequest
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | ID (16 bytes) |
+| 2 | scope ID |
+| 3 | epoch |
+| 4 | author |
+| 5 | time (Unix seconds) |
+| 6 | status: 0 open, 1 merged, 2 closed |
+| 7 | nonce (24 bytes) |
+| 8 | ciphertext |
+| 9 | signer |
+| 10 | signature (64 bytes) |
+
+The ciphertext is `PullRequestPlain` sealed under the pull request scope:
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | source |
+| 2 | source commit |
+| 3 | target |
+| 4 | title |
+| 5 | description |
+| 6 | publish on merge |
+| 7 | merge commit (optional) |
+| 8 | comments (optional) |
+
+### PullRequestComment
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | ID (16 bytes) |
+| 2 | pull request ID |
+| 3 | scope ID |
+| 4 | epoch |
+| 5 | author |
+| 6 | time (Unix seconds) |
+| 7 | kind: 0 comment, 1 approve, 2 request changes |
+| 8 | nonce (24 bytes) |
+| 9 | ciphertext |
+| 10 | signature (64 bytes) |
+
+The ciphertext is `CommentPlain` sealed under the comment scope, which may be narrower than the pull request scope.
+
+Pull request digest is `BLAKE3("atlas/pr/v1" || canonical(PullRequest without signature))`. Comment digest is `BLAKE3("atlas/pr-comment/v1" || canonical(PullRequestComment without signature))`.
+
 ## Access log
 
 The local access log is a sequence of frames: a 4-byte big-endian length followed by a canonical CBOR entry. Each entry is a map:
@@ -178,6 +228,7 @@ A dumb remote stores:
 - `refs/<name>`
 - `reflogs/<name>`
 - `secrets.sealed` when a secret catalog exists
+- `store/prs/...` and `store/comments/...` for sealed pull requests and review comments
 
 ## Git mapping
 

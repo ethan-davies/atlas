@@ -18,7 +18,7 @@ This repository contains the object format, a local repository, dumb-storage rem
 - `crates/atlas-proto` — wire protocol client
 - `crates/atlas-server` — embeddable server library
 - `crates/atlasd` — `atlasd` server binary
-- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, and operation log
+- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, pull requests, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
 - `docs/format.md` — frozen v1 object encoding
@@ -62,6 +62,9 @@ cargo run -p atlasd -- admin --data ./atlasd-data principal
 cargo run -p atlas-cli -- remote add origin atlas://127.0.0.1:7420/demo
 cargo run -p atlas-cli -- scope schedule embargo-CVE --at 1893456000 --publisher <server-principal>
 cargo run -p atlas-cli -- token create --scopes public --write
+cargo run -p atlas-cli -- pr create --source feature --target main --title "fix" --scope pr-private --publish-on-merge
+cargo run -p atlas-cli -- pr review <id> --approve -m "lgtm"
+cargo run -p atlas-cli -- pr merge <id>
 cargo run -p atlasd -- backup --data ./atlasd-data --out ./atlasd-backup
 ```
 

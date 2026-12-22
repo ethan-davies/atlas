@@ -8,6 +8,7 @@ use atlas_repo::Repository;
 use clap::{Parser, Subcommand};
 use cmd::git::GitCommand;
 use cmd::group::GroupCommand;
+use cmd::pr::PullCommand;
 use cmd::principal::PrincipalCommand;
 use cmd::remote::RemoteCommand;
 use cmd::scope::ScopeCommand;
@@ -138,6 +139,10 @@ enum Command {
     Token {
         #[command(subcommand)]
         command: TokenCommand,
+    },
+    Pr {
+        #[command(subcommand)]
+        command: PullCommand,
     },
 }
 
@@ -424,6 +429,10 @@ fn run() -> Result<(), String> {
         Command::Token { command } => {
             let repo = open_repo()?;
             cmd::token::run(&repo, command)
+        }
+        Command::Pr { command } => {
+            let mut repo = open_repo()?;
+            cmd::pr::run(&mut repo, command)
         }
         Command::Git { command } => {
             let cwd = env::current_dir().map_err(|err| err.to_string())?;

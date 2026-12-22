@@ -69,6 +69,28 @@ pub fn upload_objects(store: &ObjectStore, remote: &dyn RemoteStore) -> Result<(
             &commit.encode()?,
         )?;
     }
+    for id in store.list_pulls()? {
+        let pull = store.get_pull(id)?;
+        remote.put(
+            &format!(
+                "store/prs/{}/{}",
+                &id.to_string()[..2],
+                &id.to_string()[2..]
+            ),
+            &pull.encode()?,
+        )?;
+    }
+    for id in store.list_comments()? {
+        let comment = store.get_comment(id)?;
+        remote.put(
+            &format!(
+                "store/comments/{}/{}",
+                &id.to_string()[..2],
+                &id.to_string()[2..]
+            ),
+            &comment.encode()?,
+        )?;
+    }
     Ok(())
 }
 
@@ -110,6 +132,24 @@ pub fn download_objects(store: &ObjectStore, remote: &dyn RemoteStore) -> Result
             "trees" => {
                 let entries = atlas_core::decode_tree(&bytes)?;
                 store.put_tree(&entries)?;
+            }
+            "prs" => {
+                let pull = atlas_core::PullRequest::decode(&bytes)?;
+                if pull.id.to_string() != id {
+                    return Err(Error::Verify(format!(
+                        "remote pull request {id} failed integrity check"
+                    )));
+                }
+                store.put_pull(&pull)?;
+            }
+            "comments" => {
+                let comment = atlas_core::PullRequestComment::decode(&bytes)?;
+                if comment.id.to_string() != id {
+                    return Err(Error::Verify(format!(
+                        "remote comment {id} failed integrity check"
+                    )));
+                }
+                store.put_comment(&comment)?;
             }
             _ => {}
         }

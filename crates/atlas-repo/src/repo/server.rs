@@ -197,6 +197,12 @@ async fn apply_server_snapshot(
     if !fetched.secrets.is_empty() {
         fs::write(atlas_dir.join("secrets.sealed"), fetched.secrets)?;
     }
+    for bytes in &fetched.pulls {
+        store.put_pull(&atlas_core::PullRequest::decode(bytes)?)?;
+    }
+    for bytes in &fetched.comments {
+        store.put_comment(&atlas_core::PullRequestComment::decode(bytes)?)?;
+    }
 
     let mut fetched_refs = Vec::new();
     for item in listed.refs {
@@ -321,6 +327,20 @@ async fn push_server_async(repo: &mut Repository, url: &str) -> Result<(), Error
                 Vec::new()
             },
             idempotency_key: String::new(),
+            pulls: {
+                let mut pulls = Vec::new();
+                for id in repo.store.list_pulls()? {
+                    pulls.push(repo.store.get_pull(id)?.encode()?);
+                }
+                pulls
+            },
+            comments: {
+                let mut comments = Vec::new();
+                for id in repo.store.list_comments()? {
+                    comments.push(repo.store.get_comment(id)?.encode()?);
+                }
+                comments
+            },
         })
         .await
         .map_err(|err| Error::Message(err.to_string()))?;

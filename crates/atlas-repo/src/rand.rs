@@ -1,4 +1,4 @@
-use atlas_core::{ChangeId, FileId, ScopeId};
+use atlas_core::{ChangeId, CommentId, FileId, PullRequestId, ScopeId};
 
 use crate::error::Error;
 
@@ -18,6 +18,14 @@ pub fn random_change_id() -> Result<ChangeId, Error> {
 
 pub fn random_file_id() -> Result<FileId, Error> {
     Ok(FileId::from_bytes(random_bytes()?))
+}
+
+pub fn random_pull_id() -> Result<PullRequestId, Error> {
+    Ok(PullRequestId::from_bytes(random_bytes()?))
+}
+
+pub fn random_comment_id() -> Result<CommentId, Error> {
+    Ok(CommentId::from_bytes(random_bytes()?))
 }
 
 pub fn random_salt() -> Result<Vec<u8>, Error> {

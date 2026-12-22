@@ -216,3 +216,62 @@ fn git_import_and_export() {
     assert!(listed.status.success());
     assert_eq!(String::from_utf8_lossy(&listed.stdout), "from git\n");
 }
+
+#[test]
+fn pull_request_create_review_and_merge() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    assert!(atlas(root, &["init"]).status.success());
+    write(root, "README.md", "hello\n");
+    assert!(atlas(root, &["commit", "-m", "initial"]).status.success());
+    assert!(atlas(root, &["branch", "feature"]).status.success());
+    assert!(atlas(root, &["checkout", "feature"]).status.success());
+    write(root, "README.md", "fixed\n");
+    assert!(atlas(root, &["commit", "-m", "fix"]).status.success());
+    assert!(atlas(root, &["checkout", "main"]).status.success());
+    assert!(
+        atlas(root, &["scope", "create", "pr-private"])
+            .status
+            .success()
+    );
+    let created = atlas(
+        root,
+        &[
+            "pr",
+            "create",
+            "--source",
+            "feature",
+            "--target",
+            "main",
+            "--title",
+            "private fix",
+            "--scope",
+            "pr-private",
+            "--publish-on-merge",
+        ],
+    );
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let id = String::from_utf8_lossy(&created.stdout)
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .to_string();
+    assert!(
+        atlas(root, &["pr", "review", &id, "--approve", "-m", "lgtm"])
+            .status
+            .success()
+    );
+    let merged = atlas(root, &["pr", "merge", &id]);
+    assert!(
+        merged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&merged.stderr)
+    );
+    let shown = atlas(root, &["pr", "show", &id]);
+    assert!(shown.status.success());
+    assert!(String::from_utf8_lossy(&shown.stdout).contains("merged"));
+}

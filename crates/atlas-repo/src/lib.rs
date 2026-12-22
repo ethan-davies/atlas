@@ -11,6 +11,7 @@ pub mod identity;
 pub mod keyring;
 pub mod lifecycle;
 pub mod merge;
+pub mod pr;
 pub mod rand;
 pub mod rebase;
 pub mod reflog;
@@ -30,7 +31,7 @@ pub use blame::BlameLine;
 pub use error::Error;
 pub use repo::{
     BranchInfo, ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit,
-    GroupInfo, ImportMapping, LogEntry, OpInfo, PrincipalInfo, RemoteInfo, Repository, ScopeInfo,
-    Status,
+    GroupInfo, ImportMapping, LogEntry, OpInfo, PrincipalInfo, PullCommentInfo, PullCreate,
+    PullRequestInfo, RemoteInfo, Repository, ScopeInfo, Status,
 };
 pub use verify::VerifyReport;

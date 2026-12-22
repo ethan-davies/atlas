@@ -113,6 +113,7 @@ pub fn fetch(
         Vec::new()
     };
 
+    let fetched = crate::pull::fetch_pulls(repo, state, session)?;
     Ok(FetchResponse {
         commits,
         layers,
@@ -120,6 +121,8 @@ pub fn fetch(
         access_log: repo.access_bytes()?,
         policy: repo.policy_bytes(state).unwrap_or_default(),
         secrets,
+        pulls: fetched.pulls,
+        comments: fetched.comments,
     })
 }
 

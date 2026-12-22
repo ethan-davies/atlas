@@ -3,6 +3,7 @@ use crate::error::Error;
 use crate::id::{BlobId, CommitId, Commitment, PrincipalId};
 use crate::object::{Commit, LayerPlain, TreeEntry};
 use crate::path::validate_tree;
+use crate::pull::{PullRequest, PullRequestComment};
 
 pub const DOMAIN_HASH: &str = "atlas/hash/v1";
 pub const DOMAIN_COMMIT: &str = "atlas/commit/v1";
@@ -12,6 +13,8 @@ pub const DOMAIN_PRINCIPAL: &str = "atlas/principal/v1";
 pub const DOMAIN_BLOB: &str = "atlas/blob/v1";
 pub const DOMAIN_TREE: &str = "atlas/tree/v1";
 pub const DOMAIN_POLICY: &str = "atlas/policy/v1";
+pub const DOMAIN_PULL: &str = "atlas/pr/v1";
+pub const DOMAIN_PULL_COMMENT: &str = "atlas/pr-comment/v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hash(pub [u8; 32]);
@@ -48,6 +51,18 @@ pub fn commit_id(commit: &Commit) -> Result<CommitId, Error> {
     commit.validate()?;
     let body = encode(&commit.body_without_signature())?;
     Ok(CommitId::from_bytes(hash(DOMAIN_COMMIT, &body).0))
+}
+
+pub fn pull_request_digest(pull: &PullRequest) -> Result<[u8; 32], Error> {
+    pull.validate()?;
+    let body = encode(&pull.body_without_signature())?;
+    Ok(hash(DOMAIN_PULL, &body).0)
+}
+
+pub fn pull_comment_digest(comment: &PullRequestComment) -> Result<[u8; 32], Error> {
+    comment.validate()?;
+    let body = encode(&comment.body_without_signature())?;
+    Ok(hash(DOMAIN_PULL_COMMENT, &body).0)
 }
 
 pub fn blob_id(blob_key: &[u8; 32], bytes: &[u8]) -> BlobId {

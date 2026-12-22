@@ -1,8 +1,10 @@
 use atlas_api::atlas_client::AtlasClient;
 use atlas_api::{
-    AuditLogRequest, AuthenticateRequest, BackupRequest, ChallengeRequest, ExchangeTokenRequest,
-    FetchRequest, ListRefsRequest, PublishRequest, PushRequest, RefreshRequest,
-    RegisterWebhookRequest, SchedulePublishRequest, ServerPrincipalRequest, SyncAccessLogRequest,
+    AuditLogRequest, AuthenticateRequest, BackupRequest, ChallengeRequest,
+    CommentPullRequestRequest, CreatePullRequestRequest, ExchangeTokenRequest, FetchRequest,
+    GetPullRequestRequest, ListPullRequestsRequest, ListRefsRequest, MergePullRequestRequest,
+    PublishRequest, PushRequest, RefreshRequest, RegisterWebhookRequest, ReviewPullRequestRequest,
+    SchedulePublishRequest, ServerPrincipalRequest, SyncAccessLogRequest,
 };
 use atlas_crypto::{Signature, SigningSecret, sign};
 use tonic::transport::Channel;
@@ -241,6 +243,96 @@ impl Client {
         Ok(self
             .inner
             .server_principal(ServerPrincipalRequest {})
+            .await?
+            .into_inner())
+    }
+
+    pub async fn create_pull_request(
+        &mut self,
+        pull: Vec<u8>,
+    ) -> Result<atlas_api::CreatePullRequestResponse, Error> {
+        Ok(self
+            .inner
+            .create_pull_request(CreatePullRequestRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+                pull,
+            })
+            .await?
+            .into_inner())
+    }
+
+    pub async fn list_pull_requests(
+        &mut self,
+    ) -> Result<atlas_api::ListPullRequestsResponse, Error> {
+        Ok(self
+            .inner
+            .list_pull_requests(ListPullRequestsRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+            })
+            .await?
+            .into_inner())
+    }
+
+    pub async fn get_pull_request(
+        &mut self,
+        id: Vec<u8>,
+    ) -> Result<atlas_api::GetPullRequestResponse, Error> {
+        Ok(self
+            .inner
+            .get_pull_request(GetPullRequestRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+                id,
+            })
+            .await?
+            .into_inner())
+    }
+
+    pub async fn comment_pull_request(
+        &mut self,
+        comment: Vec<u8>,
+    ) -> Result<atlas_api::CommentPullRequestResponse, Error> {
+        Ok(self
+            .inner
+            .comment_pull_request(CommentPullRequestRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+                comment,
+            })
+            .await?
+            .into_inner())
+    }
+
+    pub async fn review_pull_request(
+        &mut self,
+        comment: Vec<u8>,
+    ) -> Result<atlas_api::ReviewPullRequestResponse, Error> {
+        Ok(self
+            .inner
+            .review_pull_request(ReviewPullRequestRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+                comment,
+            })
+            .await?
+            .into_inner())
+    }
+
+    pub async fn merge_pull_request(
+        &mut self,
+        pull: Vec<u8>,
+        publish: bool,
+    ) -> Result<atlas_api::MergePullRequestResponse, Error> {
+        Ok(self
+            .inner
+            .merge_pull_request(MergePullRequestRequest {
+                repo: self.url.repo.clone(),
+                session: self.session.clone(),
+                pull,
+                publish,
+            })
             .await?
             .into_inner())
     }

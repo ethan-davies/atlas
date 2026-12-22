@@ -92,3 +92,5 @@ id_type!(PrincipalId, 32);
 id_type!(FileId, 16);
 id_type!(BlobId, 32);
 id_type!(Commitment, 32);
+id_type!(PullRequestId, 16);
+id_type!(CommentId, 16);

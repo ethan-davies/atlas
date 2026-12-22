@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use atlas_core::{
-    Commit, LayerPlain, LayerSealed, Op, Ref, Scope, commit_id, hash, layer_commitment,
+    Commit, LayerPlain, LayerSealed, Op, PullRequest, PullRequestComment, Ref, Scope, commit_id,
+    hash, layer_commitment, pull_comment_digest, pull_request_digest,
 };
 use atlas_testkit::{decode_hex, load_vectors};
 
@@ -73,4 +74,28 @@ fn op_matches_vector() {
     let bytes = decode_hex(&vector.canonical_hex);
     let op = Op::decode(&bytes).unwrap();
     assert_eq!(op.encode().unwrap(), bytes);
+}
+
+#[test]
+fn pull_matches_vector() {
+    let vector = load_vectors(vector_path("pull.json"));
+    let bytes = decode_hex(&vector.canonical_hex);
+    let pull = PullRequest::decode(&bytes).unwrap();
+    assert_eq!(pull.encode().unwrap(), bytes);
+    assert_eq!(
+        hex::encode(pull_request_digest(&pull).unwrap()),
+        vector.hash_hex.unwrap()
+    );
+}
+
+#[test]
+fn pull_comment_matches_vector() {
+    let vector = load_vectors(vector_path("pull-comment.json"));
+    let bytes = decode_hex(&vector.canonical_hex);
+    let comment = PullRequestComment::decode(&bytes).unwrap();
+    assert_eq!(comment.encode().unwrap(), bytes);
+    assert_eq!(
+        hex::encode(pull_comment_digest(&comment).unwrap()),
+        vector.hash_hex.unwrap()
+    );
 }

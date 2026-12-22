@@ -21,6 +21,12 @@ service Atlas {
   rpc AuditLog(AuditLogRequest) returns (AuditLogResponse);
   rpc Backup(BackupRequest) returns (BackupResponse);
   rpc ServerPrincipal(ServerPrincipalRequest) returns (ServerPrincipalResponse);
+  rpc CreatePullRequest(CreatePullRequestRequest) returns (CreatePullRequestResponse);
+  rpc ListPullRequests(ListPullRequestsRequest) returns (ListPullRequestsResponse);
+  rpc GetPullRequest(GetPullRequestRequest) returns (GetPullRequestResponse);
+  rpc CommentPullRequest(CommentPullRequestRequest) returns (CommentPullRequestResponse);
+  rpc ReviewPullRequest(ReviewPullRequestRequest) returns (ReviewPullRequestResponse);
+  rpc MergePullRequest(MergePullRequestRequest) returns (MergePullRequestResponse);
 }
 
 message HealthRequest {}
@@ -109,6 +115,8 @@ message FetchResponse {
   bytes access_log = 4;
   bytes policy = 5;
   bytes secrets = 6;
+  repeated bytes pulls = 7;
+  repeated bytes comments = 8;
 }
 
 message PushRef {
@@ -128,6 +136,8 @@ message PushRequest {
   repeated PushRef refs = 8;
   bytes secrets = 9;
   string idempotency_key = 10;
+  repeated bytes pulls = 11;
+  repeated bytes comments = 12;
 }
 
 message PushResponse {
@@ -239,4 +249,70 @@ message ServerPrincipalResponse {
   bytes principal_id = 1;
   bytes verifying_key = 2;
   bytes wrapping_key = 3;
+}
+
+message CreatePullRequestRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes pull = 3;
+}
+
+message CreatePullRequestResponse {
+  bytes id = 1;
+}
+
+message ListPullRequestsRequest {
+  string repo = 1;
+  bytes session = 2;
+}
+
+message PullRecord {
+  bytes pull = 1;
+  repeated bytes comments = 2;
+}
+
+message ListPullRequestsResponse {
+  repeated PullRecord pulls = 1;
+}
+
+message GetPullRequestRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes id = 3;
+}
+
+message GetPullRequestResponse {
+  bytes pull = 1;
+  repeated bytes comments = 2;
+}
+
+message CommentPullRequestRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes comment = 3;
+}
+
+message CommentPullRequestResponse {
+  bytes id = 1;
+}
+
+message ReviewPullRequestRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes comment = 3;
+}
+
+message ReviewPullRequestResponse {
+  bytes id = 1;
+}
+
+message MergePullRequestRequest {
+  string repo = 1;
+  bytes session = 2;
+  bytes pull = 3;
+  bool publish = 4;
+}
+
+message MergePullRequestResponse {
+  bytes access_log = 1;
 }

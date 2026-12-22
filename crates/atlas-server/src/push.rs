@@ -48,6 +48,7 @@ pub fn push(repo: &HostedRepo, session: &Session, request: &PushRequest) -> Resu
     if !request.secrets.is_empty() {
         repo.write_secrets(&request.secrets)?;
     }
+    crate::pull::accept_pushed_pulls(repo, &state, session, &request.pulls, &request.comments)?;
 
     for item in &request.refs {
         if !session.allows_ref(&item.name) {
@@ -92,7 +93,7 @@ pub fn push(repo: &HostedRepo, session: &Session, request: &PushRequest) -> Resu
             if !signer_can_write(&state, &reference.write, entry.signer) {
                 return Err(Error::Unauthorized);
             }
-            if reference.flags.require_review {
+            if reference.flags.require_review && !crate::pull::merged_review_allows(repo)? {
                 return Err(Error::Message("ref requires review".into()));
             }
             enforce_ref_update(&repo.store, &state, reference.flags, entry.old, entry.new)?;

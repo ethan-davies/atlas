@@ -9,6 +9,7 @@ pub mod fetch;
 pub mod gateway;
 pub mod identity;
 pub mod publish;
+pub mod pull;
 pub mod push;
 pub mod ratelimit;
 pub mod refs;

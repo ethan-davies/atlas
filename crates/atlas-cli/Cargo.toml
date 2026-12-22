@@ -12,6 +12,7 @@ name = "atlas"
 path = "src/main.rs"
 
 [dependencies]
+atlas-core.workspace = true
 atlas-git.workspace = true
 atlas-repo.workspace = true
 clap.workspace = true
