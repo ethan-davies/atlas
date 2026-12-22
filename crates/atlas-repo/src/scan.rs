@@ -7,6 +7,7 @@ use ignore::WalkBuilder;
 
 use crate::error::Error;
 use crate::rand::random_file_id;
+use crate::rename::{PendingRename, destination_id};
 
 pub struct ScannedFile {
     pub path: String,
@@ -15,7 +16,11 @@ pub struct ScannedFile {
     pub bytes: Vec<u8>,
 }
 
-pub fn scan_working_copy(root: &Path, previous: &[TreeEntry]) -> Result<Vec<ScannedFile>, Error> {
+pub fn scan_working_copy(
+    root: &Path,
+    previous: &[TreeEntry],
+    renames: &[PendingRename],
+) -> Result<Vec<ScannedFile>, Error> {
     let previous_ids: BTreeMap<_, _> = previous
         .iter()
         .map(|entry| (entry.path.clone(), entry.file_id))
@@ -61,6 +66,7 @@ pub fn scan_working_copy(root: &Path, previous: &[TreeEntry]) -> Result<Vec<Scan
         let file_id = previous_ids
             .get(&repo_path)
             .copied()
+            .or_else(|| destination_id(renames, &repo_path))
             .unwrap_or(random_file_id()?);
         files.push(ScannedFile {
             path: repo_path,

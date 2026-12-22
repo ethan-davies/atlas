@@ -55,10 +55,11 @@ fn index_refs_oplog_and_view_cache() {
     assert_eq!(index.snapshot_state().unwrap(), state);
 
     index
-        .put_view_cache("aa", "bb", b"tree", "{\"a\":\"b\"}")
+        .put_view_cache("aa", "bb", b"tree", "{\"a\":\"b\"}", "[]")
         .unwrap();
     let cached = index.get_view_cache("aa", "bb").unwrap().unwrap();
     assert_eq!(cached.0, b"tree");
+    assert_eq!(cached.2, "[]");
 }
 
 #[test]

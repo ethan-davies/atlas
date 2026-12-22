@@ -72,3 +72,52 @@ fn everyday_workflow() {
         String::from_utf8_lossy(&verify.stderr)
     );
 }
+
+#[test]
+fn history_commands() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    assert!(atlas(root, &["init"]).status.success());
+    write(root, "README.md", "hello\n");
+    assert!(atlas(root, &["commit", "-m", "initial"]).status.success());
+
+    let moved = atlas(root, &["mv", "README.md", "docs/README.md"]);
+    assert!(
+        moved.status.success(),
+        "{}",
+        String::from_utf8_lossy(&moved.stderr)
+    );
+    assert!(atlas(root, &["commit", "-m", "rename"]).status.success());
+    assert!(root.join("docs/README.md").exists());
+
+    assert!(atlas(root, &["branch", "feature"]).status.success());
+    write(root, "docs/README.md", "main\n");
+    assert!(atlas(root, &["commit", "-m", "main edit"]).status.success());
+    assert!(atlas(root, &["checkout", "feature"]).status.success());
+    write(root, "docs/README.md", "feature\n");
+    assert!(
+        atlas(root, &["commit", "-m", "feature edit"])
+            .status
+            .success()
+    );
+    assert!(atlas(root, &["checkout", "main"]).status.success());
+    let merged = atlas(root, &["merge", "feature"]);
+    assert!(
+        merged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&merged.stderr)
+    );
+    let status = atlas(root, &["status"]);
+    let status_text = String::from_utf8_lossy(&status.stdout);
+    assert!(status_text.contains("conflicts"));
+
+    write(root, "docs/README.md", "resolved\n");
+    assert!(atlas(root, &["commit", "-m", "resolve"]).status.success());
+    let blame = atlas(root, &["blame", "docs/README.md"]);
+    assert!(
+        blame.status.success(),
+        "{}",
+        String::from_utf8_lossy(&blame.stderr)
+    );
+    assert!(atlas(root, &["verify", "--deep"]).status.success());
+}

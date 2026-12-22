@@ -1,8 +1,11 @@
+mod print;
+
 use std::env;
 use std::process::ExitCode;
 
-use atlas_repo::{ChangeKind, Repository};
+use atlas_repo::Repository;
 use clap::{Parser, Subcommand};
+use print::{print_bisect, print_blame, print_diff, print_log, print_status};
 
 #[derive(Parser)]
 #[command(name = "atlas", about = "Atlas version control")]
@@ -15,7 +18,9 @@ struct Cli {
 enum Command {
     Init,
     Status,
-    Log,
+    Log {
+        path: Option<String>,
+    },
     Diff {
         commit: Option<String>,
     },
@@ -25,11 +30,35 @@ enum Command {
         #[arg(long)]
         scope: Option<String>,
     },
+    Amend {
+        #[arg(short, long)]
+        message: Option<String>,
+    },
+    Mv {
+        from: String,
+        to: String,
+    },
     Branch {
         name: Option<String>,
     },
     Checkout {
         branch: String,
+    },
+    Merge {
+        other: String,
+    },
+    Rebase {
+        upstream: String,
+    },
+    Resolve {
+        path: Option<String>,
+    },
+    Blame {
+        path: String,
+    },
+    Bisect {
+        #[command(subcommand)]
+        command: BisectCommand,
     },
     Undo,
     Op {
@@ -58,6 +87,14 @@ enum Command {
         #[command(subcommand)]
         command: ViewCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum BisectCommand {
+    Start,
+    Bad { commit: Option<String> },
+    Good { commit: Option<String> },
+    Reset,
 }
 
 #[derive(Subcommand)]
@@ -94,8 +131,9 @@ enum PrincipalCommand {
 #[derive(Subcommand)]
 enum ViewCommand {
     Status,
-    Log,
+    Log { path: Option<String> },
     Diff { commit: Option<String> },
+    Blame { path: String },
 }
 
 fn main() -> ExitCode {
@@ -118,7 +156,7 @@ fn run() -> Result<(), String> {
             Ok(())
         }
         Command::Status => print_status(&mut open_repo()?),
-        Command::Log => print_log(&mut open_repo()?),
+        Command::Log { path } => print_log(&mut open_repo()?, path.as_deref()),
         Command::Diff { commit } => print_diff(&mut open_repo()?, commit.as_deref()),
         Command::Commit { message, scope } => {
             let mut repo = open_repo()?;
@@ -126,6 +164,20 @@ fn run() -> Result<(), String> {
                 .commit_with_scope(&message, scope.as_deref())
                 .map_err(|err| err.to_string())?;
             println!("committed {id}");
+            Ok(())
+        }
+        Command::Amend { message } => {
+            let mut repo = open_repo()?;
+            let id = repo
+                .amend(message.as_deref())
+                .map_err(|err| err.to_string())?;
+            println!("amended {id}");
+            Ok(())
+        }
+        Command::Mv { from, to } => {
+            let mut repo = open_repo()?;
+            repo.mv(&from, &to).map_err(|err| err.to_string())?;
+            println!("renamed {from} -> {to}");
             Ok(())
         }
         Command::Branch { name } => {
@@ -148,6 +200,69 @@ fn run() -> Result<(), String> {
             let mut repo = open_repo()?;
             repo.checkout(&branch).map_err(|err| err.to_string())?;
             println!("switched to branch {branch}");
+            Ok(())
+        }
+        Command::Merge { other } => {
+            let mut repo = open_repo()?;
+            let id = repo.merge(&other).map_err(|err| err.to_string())?;
+            println!("merged {other} as {id}");
+            Ok(())
+        }
+        Command::Rebase { upstream } => {
+            let mut repo = open_repo()?;
+            let id = repo.rebase(&upstream).map_err(|err| err.to_string())?;
+            println!("rebased onto {upstream} as {id}");
+            Ok(())
+        }
+        Command::Resolve { path } => {
+            let mut repo = open_repo()?;
+            let conflicts = repo
+                .resolve(path.as_deref())
+                .map_err(|err| err.to_string())?;
+            if path.is_none() {
+                if conflicts.is_empty() {
+                    println!("no conflicts");
+                } else {
+                    for conflict in conflicts {
+                        println!("{conflict}");
+                    }
+                }
+            } else {
+                println!("resolved");
+            }
+            Ok(())
+        }
+        Command::Blame { path } => {
+            let mut repo = open_repo()?;
+            let lines = repo.blame(&path).map_err(|err| err.to_string())?;
+            print_blame(&lines);
+            Ok(())
+        }
+        Command::Bisect { command } => {
+            let mut repo = open_repo()?;
+            match command {
+                BisectCommand::Start => {
+                    print_bisect(&repo.bisect_start().map_err(|err| err.to_string())?);
+                }
+                BisectCommand::Bad { commit } => {
+                    print_bisect(
+                        &repo
+                            .bisect_bad(commit.as_deref())
+                            .map_err(|err| err.to_string())?,
+                    );
+                }
+                BisectCommand::Good { commit } => {
+                    print_bisect(
+                        &repo
+                            .bisect_good(commit.as_deref())
+                            .map_err(|err| err.to_string())?,
+                    );
+                }
+                BisectCommand::Reset => {
+                    repo.bisect_reset().map_err(|err| err.to_string())?;
+                    println!("bisect reset");
+                }
+            }
             Ok(())
         }
         Command::Undo => {
@@ -244,54 +359,16 @@ fn run() -> Result<(), String> {
                 .map_err(|err| err.to_string())?;
             match command {
                 ViewCommand::Status => print_status(&mut repo),
-                ViewCommand::Log => print_log(&mut repo),
+                ViewCommand::Log { path } => print_log(&mut repo, path.as_deref()),
                 ViewCommand::Diff { commit } => print_diff(&mut repo, commit.as_deref()),
+                ViewCommand::Blame { path } => {
+                    let lines = repo.blame(&path).map_err(|err| err.to_string())?;
+                    print_blame(&lines);
+                    Ok(())
+                }
             }
         }
     }
-}
-
-fn print_status(repo: &mut Repository) -> Result<(), String> {
-    let status = repo.status().map_err(|err| err.to_string())?;
-    println!("On branch {}", status.branch);
-    match status.head {
-        Some(id) => println!("HEAD {id}"),
-        None => println!("No commits yet"),
-    }
-    if status.changes.is_empty() {
-        println!("nothing to commit, working tree clean");
-    } else {
-        for change in status.changes {
-            let kind = match change.kind {
-                ChangeKind::Added => "added",
-                ChangeKind::Deleted => "deleted",
-                ChangeKind::Modified => "modified",
-            };
-            println!("{kind}: {}", change.path);
-        }
-    }
-    Ok(())
-}
-
-fn print_log(repo: &mut Repository) -> Result<(), String> {
-    let entries = repo.log().map_err(|err| err.to_string())?;
-    if entries.is_empty() {
-        println!("no commits yet");
-    }
-    for entry in entries {
-        println!("commit {}", entry.id);
-        println!("Date: {}", entry.time);
-        println!();
-        println!("    {}", entry.message);
-        println!();
-    }
-    Ok(())
-}
-
-fn print_diff(repo: &mut Repository, commit: Option<&str>) -> Result<(), String> {
-    let diff = repo.diff(commit).map_err(|err| err.to_string())?;
-    print!("{diff}");
-    Ok(())
 }
 
 fn open_repo() -> Result<Repository, String> {

@@ -12,8 +12,11 @@ pub struct RepoState {
     pub head_branch: String,
     pub refs: BTreeMap<String, Option<String>>,
     pub pending_commit: Option<String>,
+    pub pending_change_id: Option<String>,
+    pub pending_renames: Option<String>,
     pub wc_tree: Option<String>,
     pub wc_scopes: Option<String>,
+    pub wc_conflicts: Option<String>,
     pub principal_id: Option<String>,
 }
 
@@ -58,11 +61,29 @@ impl Index {
                 commit_id TEXT NOT NULL,
                 tree BLOB NOT NULL,
                 scopes TEXT NOT NULL,
+                conflicts TEXT NOT NULL DEFAULT '[]',
                 PRIMARY KEY (principal, commit_id)
             );
             ",
         )?;
-        Ok(Self { conn })
+        let index = Self { conn };
+        index.ensure_column("view_cache", "conflicts", "TEXT NOT NULL DEFAULT '[]'")?;
+        Ok(index)
+    }
+
+    fn ensure_column(&self, table: &str, column: &str, decl: &str) -> Result<(), Error> {
+        let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let names = stmt.query_map([], |row| row.get::<_, String>(1))?;
+        for name in names {
+            if name? == column {
+                return Ok(());
+            }
+        }
+        self.conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"),
+            [],
+        )?;
+        Ok(())
     }
 
     pub fn set_meta(&self, key: &str, value: &str) -> Result<(), Error> {
@@ -239,11 +260,12 @@ impl Index {
         commit_id: &str,
         tree: &[u8],
         scopes: &str,
+        conflicts: &str,
     ) -> Result<(), Error> {
         self.conn.execute(
-            "INSERT INTO view_cache(principal, commit_id, tree, scopes) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(principal, commit_id) DO UPDATE SET tree = excluded.tree, scopes = excluded.scopes",
-            params![principal, commit_id, tree, scopes],
+            "INSERT INTO view_cache(principal, commit_id, tree, scopes, conflicts) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(principal, commit_id) DO UPDATE SET tree = excluded.tree, scopes = excluded.scopes, conflicts = excluded.conflicts",
+            params![principal, commit_id, tree, scopes, conflicts],
         )?;
         Ok(())
     }
@@ -252,16 +274,28 @@ impl Index {
         &self,
         principal: &str,
         commit_id: &str,
-    ) -> Result<Option<(Vec<u8>, String)>, Error> {
+    ) -> Result<Option<(Vec<u8>, String, String)>, Error> {
         let row = self
             .conn
             .query_row(
-                "SELECT tree, scopes FROM view_cache WHERE principal = ?1 AND commit_id = ?2",
+                "SELECT tree, scopes, conflicts FROM view_cache WHERE principal = ?1 AND commit_id = ?2",
                 params![principal, commit_id],
-                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, String>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, Vec<u8>>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
             )
             .optional()?;
         Ok(row)
+    }
+
+    pub fn delete_meta(&self, key: &str) -> Result<(), Error> {
+        self.conn
+            .execute("DELETE FROM meta WHERE key = ?1", params![key])?;
+        Ok(())
     }
 
     pub fn snapshot_state(&self) -> Result<RepoState, Error> {
@@ -269,8 +303,11 @@ impl Index {
             .get_meta("head_branch")?
             .ok_or_else(|| Error::Index("missing head_branch".into()))?;
         let pending_commit = self.get_meta("pending_commit")?;
+        let pending_change_id = self.get_meta("pending_change_id")?;
+        let pending_renames = self.get_meta("pending_renames")?;
         let wc_tree = self.get_meta("wc_tree")?;
         let wc_scopes = self.get_meta("wc_scopes")?;
+        let wc_conflicts = self.get_meta("wc_conflicts")?;
         let principal_id = self.get_meta("principal_id")?;
         let mut refs = BTreeMap::new();
         for (name, target) in self.list_refs()? {
@@ -280,42 +317,28 @@ impl Index {
             head_branch,
             refs,
             pending_commit,
+            pending_change_id,
+            pending_renames,
             wc_tree,
             wc_scopes,
+            wc_conflicts,
             principal_id,
         })
     }
 
     pub fn restore_state(&self, state: &RepoState) -> Result<(), Error> {
         self.set_meta("head_branch", &state.head_branch)?;
-        match &state.pending_commit {
-            Some(value) => self.set_meta("pending_commit", value)?,
-            None => {
-                self.conn
-                    .execute("DELETE FROM meta WHERE key = 'pending_commit'", [])?;
-            }
-        }
-        match &state.wc_tree {
-            Some(value) => self.set_meta("wc_tree", value)?,
-            None => {
-                self.conn
-                    .execute("DELETE FROM meta WHERE key = 'wc_tree'", [])?;
-            }
-        }
-        match &state.wc_scopes {
-            Some(value) => self.set_meta("wc_scopes", value)?,
-            None => {
-                self.conn
-                    .execute("DELETE FROM meta WHERE key = 'wc_scopes'", [])?;
-            }
-        }
-        match &state.principal_id {
-            Some(value) => self.set_meta("principal_id", value)?,
-            None => {
-                self.conn
-                    .execute("DELETE FROM meta WHERE key = 'principal_id'", [])?;
-            }
-        }
+        restore_optional_meta(self, "pending_commit", state.pending_commit.as_deref())?;
+        restore_optional_meta(
+            self,
+            "pending_change_id",
+            state.pending_change_id.as_deref(),
+        )?;
+        restore_optional_meta(self, "pending_renames", state.pending_renames.as_deref())?;
+        restore_optional_meta(self, "wc_tree", state.wc_tree.as_deref())?;
+        restore_optional_meta(self, "wc_scopes", state.wc_scopes.as_deref())?;
+        restore_optional_meta(self, "wc_conflicts", state.wc_conflicts.as_deref())?;
+        restore_optional_meta(self, "principal_id", state.principal_id.as_deref())?;
         let mut refs = BTreeMap::new();
         for (name, target) in &state.refs {
             let parsed = match target {
@@ -326,6 +349,13 @@ impl Index {
         }
         self.replace_refs(&refs)?;
         Ok(())
+    }
+}
+
+fn restore_optional_meta(index: &Index, key: &str, value: Option<&str>) -> Result<(), Error> {
+    match value {
+        Some(value) => index.set_meta(key, value),
+        None => index.delete_meta(key),
     }
 }
 

@@ -11,8 +11,8 @@ This repository contains the object format, a local repository, and the `atlas` 
 - `crates/atlas-policy` — policy parsing, path classification, guard rules
 - `crates/atlas-accesslog` — access log entries, verification, state replay
 - `crates/atlas-store` — loose object store and SQLite index
-- `crates/atlas-diff` — tree and text diffs
-- `crates/atlas-repo` — working copy, scopes, views, commits, operation log
+- `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
+- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
 - `docs/format.md` — frozen v1 object encoding
@@ -28,6 +28,11 @@ cargo run -p atlas-cli -- branch feature
 cargo run -p atlas-cli -- checkout feature
 cargo run -p atlas-cli -- log
 cargo run -p atlas-cli -- diff
+cargo run -p atlas-cli -- mv README.md docs/README.md
+cargo run -p atlas-cli -- merge feature
+cargo run -p atlas-cli -- rebase main
+cargo run -p atlas-cli -- blame README.md
+cargo run -p atlas-cli -- bisect start
 cargo run -p atlas-cli -- undo
 cargo run -p atlas-cli -- scope list
 cargo run -p atlas-cli -- policy explain README.md

@@ -18,16 +18,18 @@ impl Repository {
 
     pub fn snapshot(&mut self) -> Result<bool, Error> {
         let previous = self.current_view()?;
-        let scanned = scan_working_copy(&self.root, &previous.entries)?;
-        let next = view_from_scan(
+        let scanned = scan_working_copy(&self.root, &previous.entries, &self.pending_renames()?)?;
+        let mut next = view_from_scan(
             &self.store,
             &self.access.state,
             &self.scope_keys,
             &self.policy,
             &scanned,
             true,
+            Some(&previous),
         )?;
-        if next.entries == previous.entries {
+        self.carry_conflicts(&previous, &mut next, &scanned)?;
+        if next.entries == previous.entries && next.conflicts == previous.conflicts {
             self.write_wc(&next)?;
             return Ok(false);
         }
@@ -53,7 +55,8 @@ impl Repository {
             Some(id) => self.view_tree(id)?,
             None => ViewTree::default(),
         };
-        let scanned = scan_working_copy(&self.root, &parent_view.entries)?;
+        let scanned =
+            scan_working_copy(&self.root, &parent_view.entries, &self.pending_renames()?)?;
         let mut next = view_from_scan(
             &self.store,
             &self.access.state,
@@ -61,6 +64,7 @@ impl Repository {
             &self.policy,
             &scanned,
             true,
+            Some(&parent_view),
         )?;
         if let Some(label) = scope {
             let scope_id = resolve_scope(&self.access.state, label)?;
@@ -73,7 +77,12 @@ impl Repository {
                 scope_id,
             )?;
         }
-        if next.entries == parent_view.entries && next.scopes == parent_view.scopes {
+        let current = self.current_view()?;
+        self.carry_conflicts(&current, &mut next, &scanned)?;
+        if next.entries == parent_view.entries
+            && next.scopes == parent_view.scopes
+            && next.conflicts == parent_view.conflicts
+        {
             return Err(Error::NothingToCommit);
         }
         let change_id = self.pending_change_id()?;
@@ -85,14 +94,17 @@ impl Repository {
             author: self.keys_principal.id,
             secret: &self.keys_principal.secret,
             change_id,
-            parent: head,
+            parents: head.into_iter().collect(),
             parent_view: &parent_view,
             next_view: &next,
             message: message.to_string(),
+            reuse: None,
         })?;
+        self.index.delete_meta("detached_head")?;
         let branch = self.head_branch()?;
         self.index.set_ref(&branch, Some(id))?;
         self.start_pending(&next)?;
+        self.set_pending_renames(&[])?;
         self.record_op("commit")?;
         Ok(id)
     }
@@ -104,28 +116,64 @@ impl Repository {
             Some(id) => self.view_tree(id)?.entries,
             None => Vec::new(),
         };
-        let current = self.working_view()?.entries;
+        let current_view = self.working_view()?;
         Ok(Status {
             branch: self.head_branch()?,
             head,
-            changes: tree_changes(&head_tree, &current),
+            changes: tree_changes(&head_tree, &current_view.entries),
+            conflicts: current_view.conflicts.keys().cloned().collect(),
         })
     }
 
     pub fn log(&mut self) -> Result<Vec<LogEntry>, Error> {
+        self.log_path(None)
+    }
+
+    pub fn log_path(&mut self, path: Option<&str>) -> Result<Vec<LogEntry>, Error> {
         self.maybe_snapshot_for_read()?;
+        let Some(head) = self.head_commit()? else {
+            return Ok(Vec::new());
+        };
+        let file_id = match path {
+            Some(path) => self
+                .view_tree(head)?
+                .entries
+                .iter()
+                .find(|entry| entry.path == path)
+                .map(|entry| entry.file_id)
+                .or_else(|| {
+                    self.current_view().ok().and_then(|view| {
+                        view.entries
+                            .iter()
+                            .find(|entry| entry.path == path)
+                            .map(|entry| entry.file_id)
+                    })
+                }),
+            None => None,
+        };
+        if path.is_some() && file_id.is_none() {
+            return Err(Error::Message(format!(
+                "path {} is not in this view",
+                path.unwrap_or_default()
+            )));
+        }
         let mut entries = Vec::new();
-        let mut current = self.head_commit()?;
-        while let Some(id) = current {
+        for id in crate::history::log_walk(&self.store, &self.access.state, head)? {
             let commit = load_commit(&self.store, &self.access.state, id)?;
-            if commit_visible(&self.store, &self.scope_keys, id, &self.access.state)? {
-                entries.push(LogEntry {
-                    id,
-                    time: commit.time,
-                    message: commit.message,
-                });
+            if !commit_visible(&self.store, &self.scope_keys, id, &self.access.state)? {
+                continue;
             }
-            current = commit.parents.first().copied();
+            if let Some(file_id) = file_id
+                && !self.commit_touches_file(id, file_id)?
+            {
+                continue;
+            }
+            entries.push(LogEntry {
+                id,
+                change_id: commit.change_id,
+                time: commit.time,
+                message: commit.message,
+            });
         }
         Ok(entries)
     }
@@ -193,6 +241,7 @@ impl Repository {
         let target_view = self.view_tree(target)?;
         self.materialize_view(&current, &target_view)?;
         self.index.set_meta("head_branch", name)?;
+        self.index.delete_meta("detached_head")?;
         self.start_pending(&target_view)?;
         self.record_op("checkout")?;
         Ok(())

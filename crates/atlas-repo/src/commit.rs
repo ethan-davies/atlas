@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::{
-    ChangeId, Commit, CommitId, FORMAT_VERSION, LayerPlain, LayerRef, ScopeId, TreeEntry, blob_id,
-    commit_id,
+    ChangeId, Commit, CommitId, Conflict, FORMAT_VERSION, LayerPlain, LayerRef, ScopeId, TreeEntry,
+    blob_id, commit_id,
 };
 use atlas_crypto::{SigningSecret, sign};
 use atlas_policy::Policy;
 use atlas_store::ObjectStore;
 
 use crate::access::resolve_scope;
+use crate::deps::{check_layer_taint, deps_for_ops, writers_at};
 use crate::error::Error;
 use crate::rand::{random_salt, unix_time};
 use crate::scan::ScannedFile;
@@ -23,11 +24,31 @@ pub fn view_from_scan(
     policy: &Policy,
     files: &[ScannedFile],
     persist_blobs: bool,
+    previous: Option<&ViewTree>,
 ) -> Result<ViewTree, Error> {
     let mut entries = Vec::new();
     let mut scopes = BTreeMap::new();
     for file in files {
-        let scope_id = resolve_scope(access, &policy.classify(&file.path)?.scope)?;
+        let previous_entry = previous.and_then(|view| {
+            view.entries
+                .iter()
+                .find(|entry| entry.file_id == file.file_id)
+        });
+        let previous_scope = previous_entry
+            .and_then(|entry| previous.and_then(|view| view.scopes.get(&entry.path).copied()));
+        let unchanged = previous_entry
+            .zip(previous_scope)
+            .filter(|(entry, scope_id)| {
+                keys.get(scope_id).is_some_and(|scope_keys| {
+                    entry.mode == file.mode
+                        && entry.blob_refs == vec![blob_id(&scope_keys.blob_id_key, &file.bytes)]
+                })
+            });
+        let scope_id = if let Some((_, scope_id)) = unchanged {
+            scope_id
+        } else {
+            resolve_scope(access, &policy.classify(&file.path)?.scope)?
+        };
         let scope_keys = keys.get(&scope_id).ok_or_else(|| {
             Error::ScopeUnreadable(
                 access
@@ -36,7 +57,9 @@ pub fn view_from_scan(
                     .unwrap_or_else(|_| scope_id.to_string()),
             )
         })?;
-        let blob = if persist_blobs {
+        let blob = if let Some((entry, _)) = unchanged {
+            entry.blob_refs[0]
+        } else if persist_blobs {
             put_blob(store, scope_id, scope_keys, &file.bytes)?
         } else {
             blob_id(&scope_keys.blob_id_key, &file.bytes)
@@ -49,7 +72,12 @@ pub fn view_from_scan(
         });
         scopes.insert(file.path.clone(), scope_id);
     }
-    Ok(ViewTree { entries, scopes })
+    Ok(ViewTree {
+        entries,
+        scopes,
+        conflicts: BTreeMap::new(),
+        conflict_seals: BTreeMap::new(),
+    })
 }
 
 pub fn apply_scope_override(
@@ -64,8 +92,14 @@ pub fn apply_scope_override(
         .get(&scope_id)
         .ok_or_else(|| Error::ScopeUnreadable(scope_id.to_string()))?;
     for file in files {
-        let before = parent.entries.iter().find(|entry| entry.path == file.path);
-        let after = next.entries.iter().find(|entry| entry.path == file.path);
+        let before = parent
+            .entries
+            .iter()
+            .find(|entry| entry.file_id == file.file_id);
+        let after = next
+            .entries
+            .iter()
+            .find(|entry| entry.file_id == file.file_id);
         if before == after && parent.scopes.get(&file.path) == next.scopes.get(&file.path) {
             continue;
         }
@@ -90,10 +124,11 @@ pub struct CommitInput<'a> {
     pub author: atlas_core::PrincipalId,
     pub secret: &'a SigningSecret,
     pub change_id: ChangeId,
-    pub parent: Option<CommitId>,
+    pub parents: Vec<CommitId>,
     pub parent_view: &'a ViewTree,
     pub next_view: &'a ViewTree,
     pub message: String,
+    pub reuse: Option<&'a BTreeMap<ScopeId, LayerRef>>,
 }
 
 pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
@@ -105,15 +140,21 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         author,
         secret,
         change_id,
-        parent,
+        parents,
         parent_view,
         next_view,
         message,
+        reuse,
     } = input;
+    let writers = writers_at(store, access, keys, parents.first().copied())?;
     let paths: BTreeSet<_> = parent_view
         .scopes
         .keys()
         .chain(next_view.scopes.keys())
+        .chain(parent_view.conflicts.keys())
+        .chain(next_view.conflicts.keys())
+        .chain(parent_view.conflict_seals.keys())
+        .chain(next_view.conflict_seals.keys())
         .cloned()
         .collect();
 
@@ -121,7 +162,10 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
     for path in &paths {
         let before = parent_view.entries.iter().find(|entry| &entry.path == path);
         let after = next_view.entries.iter().find(|entry| &entry.path == path);
-        if before == after && parent_view.scopes.get(path) == next_view.scopes.get(path) {
+        if before == after
+            && parent_view.scopes.get(path) == next_view.scopes.get(path)
+            && parent_view.conflicts.get(path) == next_view.conflicts.get(path)
+        {
             continue;
         }
         if let Some(scope) = parent_view.scopes.get(path) {
@@ -130,10 +174,30 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         if let Some(scope) = next_view.scopes.get(path) {
             touched.insert(*scope);
         }
+        if let Some(scope) = parent_view.conflict_seals.get(path) {
+            touched.insert(*scope);
+        }
+        if let Some(scope) = next_view.conflict_seals.get(path) {
+            touched.insert(*scope);
+        }
+    }
+    for entry in &parent_view.entries {
+        if next_view
+            .entries
+            .iter()
+            .all(|next| next.file_id != entry.file_id)
+            && let Some(scope) = parent_view.scopes.get(&entry.path)
+        {
+            touched.insert(*scope);
+        }
     }
 
     let mut layers = Vec::new();
     for scope_id in touched {
+        if let Some(existing) = reuse.and_then(|map| map.get(&scope_id)) {
+            layers.push(existing.clone());
+            continue;
+        }
         let scope_keys = keys
             .get(&scope_id)
             .ok_or_else(|| Error::ScopeUnreadable(scope_id.to_string()))?;
@@ -143,24 +207,29 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         for path in parent_view.scopes.keys() {
             if parent_view.scopes.get(path) == Some(&scope_id)
                 && next_view.scopes.get(path) != Some(&scope_id)
-                && !ops.iter().any(
-                    |op| matches!(op, atlas_core::Op::Delete { path: deleted } if deleted == path),
-                )
+                && !ops.iter().any(|op| match op {
+                    atlas_core::Op::Delete { path: deleted } => deleted == path,
+                    atlas_core::Op::Rename { from, .. } => from == path,
+                    _ => false,
+                })
             {
                 ops.push(atlas_core::Op::Delete { path: path.clone() });
             }
         }
-        ops.sort_by(|a, b| op_path(a).cmp(op_path(b)));
-        if ops.is_empty() {
+        let conflicts = scoped_conflicts(next_view, scope_id);
+        if ops.is_empty() && conflicts == scoped_conflicts(parent_view, scope_id) {
             continue;
         }
+        check_layer_taint(access, &writers, scope_id, &ops, &before)?;
+        let deps = deps_for_ops(&writers, &ops, &before);
         let layer = LayerPlain {
             version: FORMAT_VERSION,
             ops,
-            deps: vec![],
+            deps,
             salt: random_salt()?,
             checkpoint: Some(after),
             note: None,
+            conflicts,
         };
         let commitment = put_layer(store, scope_id, scope_keys, &layer)?;
         layers.push(LayerRef {
@@ -176,7 +245,7 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
     let mut commit = Commit {
         version: FORMAT_VERSION,
         change_id,
-        parents: parent.into_iter().collect(),
+        parents,
         layers,
         policy_ref: atlas_core::policy_ref(&policy.source),
         author,
@@ -192,7 +261,7 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
     Ok(stored)
 }
 
-fn scoped_entries(view: &ViewTree, scope_id: ScopeId) -> Vec<TreeEntry> {
+pub fn scoped_entries(view: &ViewTree, scope_id: ScopeId) -> Vec<TreeEntry> {
     view.entries
         .iter()
         .filter(|entry| view.scopes.get(&entry.path) == Some(&scope_id))
@@ -200,11 +269,25 @@ fn scoped_entries(view: &ViewTree, scope_id: ScopeId) -> Vec<TreeEntry> {
         .collect()
 }
 
-fn op_path(op: &atlas_core::Op) -> &str {
-    match op {
-        atlas_core::Op::Put { path, .. }
-        | atlas_core::Op::Delete { path }
-        | atlas_core::Op::SetMode { path, .. } => path,
-        atlas_core::Op::Rename { to, .. } => to,
+fn scoped_conflicts(view: &ViewTree, scope_id: ScopeId) -> Vec<Conflict> {
+    let mut conflicts = Vec::new();
+    for conflict in view.conflicts.values() {
+        let seal = view
+            .conflict_seals
+            .get(&conflict.path)
+            .copied()
+            .or_else(|| view.scopes.get(&conflict.path).copied());
+        let display = view.scopes.get(&conflict.path).copied();
+        if seal == Some(scope_id) {
+            let mut full = conflict.clone();
+            full.hidden_side = false;
+            conflicts.push(full);
+        } else if display == Some(scope_id) && seal != display {
+            let mut hidden = conflict.clone();
+            hidden.hidden_side = true;
+            hidden.sides.truncate(1);
+            conflicts.push(hidden);
+        }
     }
+    conflicts
 }

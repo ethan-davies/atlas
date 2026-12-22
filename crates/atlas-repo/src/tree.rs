@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::Error;
-use atlas_core::{Op, TreeEntry, validate_path};
+use atlas_core::{FileId, Op, TreeEntry, validate_path};
 
 pub fn tree_map(entries: &[TreeEntry]) -> BTreeMap<String, TreeEntry> {
     entries
@@ -18,38 +18,52 @@ pub fn tree_vec(map: &BTreeMap<String, TreeEntry>) -> Vec<TreeEntry> {
 }
 
 pub fn ops_between(before: &[TreeEntry], after: &[TreeEntry]) -> Vec<Op> {
-    let before = tree_map(before);
-    let after = tree_map(after);
+    let before_id: BTreeMap<FileId, &TreeEntry> =
+        before.iter().map(|entry| (entry.file_id, entry)).collect();
+    let after_id: BTreeMap<FileId, &TreeEntry> =
+        after.iter().map(|entry| (entry.file_id, entry)).collect();
     let mut ops = Vec::new();
-    for (path, entry) in &before {
-        match after.get(path) {
-            None => ops.push(Op::Delete { path: path.clone() }),
-            Some(next)
-                if entry.blob_refs != next.blob_refs
-                    || entry.mode != next.mode
-                    || entry.file_id != next.file_id =>
-            {
-                ops.push(Op::Put {
-                    path: path.clone(),
-                    file_id: next.file_id,
-                    blob_refs: next.blob_refs.clone(),
-                    mode: next.mode,
-                });
-            }
-            Some(_) => {}
-        }
-    }
-    for (path, entry) in &after {
-        if !before.contains_key(path) {
-            ops.push(Op::Put {
-                path: path.clone(),
-                file_id: entry.file_id,
-                blob_refs: entry.blob_refs.clone(),
-                mode: entry.mode,
+
+    for entry in before {
+        if !after_id.contains_key(&entry.file_id) {
+            ops.push(Op::Delete {
+                path: entry.path.clone(),
             });
         }
     }
-    ops.sort_by(|a, b| op_path(a).cmp(op_path(b)));
+    for entry in before {
+        if let Some(next) = after_id.get(&entry.file_id)
+            && entry.path != next.path
+        {
+            ops.push(Op::Rename {
+                from: entry.path.clone(),
+                to: next.path.clone(),
+                file_id: entry.file_id,
+            });
+        }
+    }
+    for next in after {
+        match before_id.get(&next.file_id) {
+            None => ops.push(Op::Put {
+                path: next.path.clone(),
+                file_id: next.file_id,
+                blob_refs: next.blob_refs.clone(),
+                mode: next.mode,
+            }),
+            Some(prev) if prev.blob_refs != next.blob_refs => ops.push(Op::Put {
+                path: next.path.clone(),
+                file_id: next.file_id,
+                blob_refs: next.blob_refs.clone(),
+                mode: next.mode,
+            }),
+            Some(prev) if prev.mode != next.mode => ops.push(Op::SetMode {
+                path: next.path.clone(),
+                mode: next.mode,
+            }),
+            Some(_) => {}
+        }
+    }
+    ops.sort_by(|a, b| op_rank(a).cmp(&op_rank(b)).then(op_path(a).cmp(op_path(b))));
     ops
 }
 
@@ -78,10 +92,14 @@ pub fn apply_ops(base: &[TreeEntry], ops: &[Op]) -> Result<Vec<TreeEntry>, Error
                 tree.remove(path);
             }
             Op::Rename { from, to, file_id } => {
+                validate_path(from)?;
                 validate_path(to)?;
                 let mut entry = tree
                     .remove(from)
                     .ok_or_else(|| Error::Message(format!("rename source missing: {from}")))?;
+                if tree.contains_key(to) {
+                    return Err(Error::Message(format!("rename target exists: {to}")));
+                }
                 entry.path = to.clone();
                 entry.file_id = *file_id;
                 tree.insert(to.clone(), entry);
@@ -180,5 +198,14 @@ fn op_path(op: &Op) -> &str {
     match op {
         Op::Put { path, .. } | Op::Delete { path } | Op::SetMode { path, .. } => path,
         Op::Rename { to, .. } => to,
+    }
+}
+
+fn op_rank(op: &Op) -> u8 {
+    match op {
+        Op::Delete { .. } => 0,
+        Op::Rename { .. } => 1,
+        Op::Put { .. } => 2,
+        Op::SetMode { .. } => 3,
     }
 }

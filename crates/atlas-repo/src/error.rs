@@ -52,4 +52,12 @@ pub enum Error {
     ScopeUnreadable(String),
     #[error("verification failed: {0}")]
     Verify(String),
+    #[error("change to {path} would move content from {from} into wider scope {to}")]
+    Taint {
+        path: String,
+        from: String,
+        to: String,
+    },
+    #[error("conflict at {0}")]
+    Conflict(String),
 }

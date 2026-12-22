@@ -1,6 +1,7 @@
 use cbor2::Cbor;
 use serde::{Deserialize, Serialize};
 
+use crate::conflict::Conflict;
 use crate::encoding::{decode, encode};
 use crate::error::Error;
 use crate::id::{BlobId, ChangeId, CommitId, Commitment, FileId, PrincipalId, ScopeId};
@@ -202,6 +203,9 @@ pub struct LayerPlainBody {
     #[cbor(key = 5)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[cbor(key = 6)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<Conflict>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Cbor)]
@@ -222,6 +226,9 @@ pub struct LayerPlain {
     #[cbor(key = 5)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    #[cbor(key = 6)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<Conflict>,
 }
 
 impl LayerPlain {
@@ -232,6 +239,7 @@ impl LayerPlain {
             deps: self.deps.clone(),
             checkpoint: self.checkpoint.clone(),
             note: self.note.clone(),
+            conflicts: self.conflicts.clone(),
         }
     }
 

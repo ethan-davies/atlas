@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
-use atlas_core::{CommitId, PrincipalId, ScopeId, TreeEntry, decode_tree, encode_tree};
+use atlas_core::{CommitId, Conflict, PrincipalId, ScopeId, TreeEntry, decode_tree, encode_tree};
 use atlas_store::{Index, ObjectStore};
 use serde::{Deserialize, Serialize};
 
+use crate::conflict::{apply_layer_conflicts, decode_conflicts, encode_conflicts};
 use crate::error::Error;
 use crate::seal::{ScopeKeys, open_layer};
 use crate::tree::apply_ops;
@@ -12,6 +13,8 @@ use crate::tree::apply_ops;
 pub struct ViewTree {
     pub entries: Vec<TreeEntry>,
     pub scopes: BTreeMap<String, ScopeId>,
+    pub conflicts: BTreeMap<String, Conflict>,
+    pub conflict_seals: BTreeMap<String, ScopeId>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,10 +49,15 @@ pub fn view_at(
     principal: PrincipalId,
     id: CommitId,
 ) -> Result<ViewTree, Error> {
-    if let Some((tree, scopes)) = index.get_view_cache(&principal.to_string(), &id.to_string())? {
+    if let Some((tree, scopes, conflicts)) =
+        index.get_view_cache(&principal.to_string(), &id.to_string())?
+    {
+        let (conflicts, conflict_seals) = decode_conflicts(&conflicts)?;
         return Ok(ViewTree {
             entries: decode_tree(&tree)?,
             scopes: decode_scopes(&scopes)?,
+            conflicts,
+            conflict_seals,
         });
     }
     let commit = load_commit(store, access, id)?;
@@ -57,20 +65,8 @@ pub fn view_at(
         Some(parent) => view_at(store, index, access, keys, principal, parent)?,
         None => ViewTree::default(),
     };
-    for layer_ref in &commit.layers {
-        if !store.has_layer(layer_ref.commitment)? {
-            return Err(Error::Verify(format!(
-                "missing layer {}",
-                layer_ref.commitment
-            )));
-        }
-        let Some(scope_keys) = keys.get(&layer_ref.scope_id) else {
-            continue;
-        };
-        let layer = open_layer(store, scope_keys, layer_ref.commitment)?;
-        view.entries = apply_ops(&view.entries, &layer.ops)?;
-        apply_scope_map(&mut view.scopes, layer_ref.scope_id, &layer.ops);
-    }
+    let opened = open_commit_layers(store, keys, &commit)?;
+    apply_opened_layers(&mut view, &opened)?;
     cache_view(index, principal, id, &view)?;
     Ok(view)
 }
@@ -82,12 +78,72 @@ pub fn commit_visible(
     access: &atlas_accesslog::AccessState,
 ) -> Result<bool, Error> {
     let commit = load_commit(store, access, id)?;
+    if commit.layers.is_empty() {
+        return Ok(true);
+    }
     for layer_ref in &commit.layers {
         if keys.contains_key(&layer_ref.scope_id) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+pub fn open_commit_layers(
+    store: &ObjectStore,
+    keys: &BTreeMap<ScopeId, ScopeKeys>,
+    commit: &atlas_core::Commit,
+) -> Result<Vec<(ScopeId, atlas_core::Commitment, atlas_core::LayerPlain)>, Error> {
+    let mut opened = Vec::new();
+    for layer_ref in &commit.layers {
+        if !store.has_layer(layer_ref.commitment)? {
+            return Err(Error::Verify(format!(
+                "missing layer {}",
+                layer_ref.commitment
+            )));
+        }
+        let Some(scope_keys) = keys.get(&layer_ref.scope_id) else {
+            continue;
+        };
+        let layer = open_layer(store, scope_keys, layer_ref.commitment)?;
+        opened.push((layer_ref.scope_id, layer_ref.commitment, layer));
+    }
+    Ok(opened)
+}
+
+pub fn apply_opened_layers(
+    view: &mut ViewTree,
+    opened: &[(ScopeId, atlas_core::Commitment, atlas_core::LayerPlain)],
+) -> Result<(), Error> {
+    for rank in 0..4 {
+        for (scope_id, _, layer) in opened {
+            let ops: Vec<_> = layer
+                .ops
+                .iter()
+                .filter(|op| op_rank(op) == rank)
+                .cloned()
+                .collect();
+            if ops.is_empty() {
+                continue;
+            }
+            view.entries = apply_ops(&view.entries, &ops)?;
+            apply_scope_map(&mut view.scopes, *scope_id, &ops);
+            apply_layer_conflicts(view, *scope_id, &ops, &[]);
+        }
+    }
+    for (scope_id, _, layer) in opened {
+        apply_layer_conflicts(view, *scope_id, &[], &layer.conflicts);
+    }
+    Ok(())
+}
+
+fn op_rank(op: &atlas_core::Op) -> u8 {
+    match op {
+        atlas_core::Op::Delete { .. } => 0,
+        atlas_core::Op::Rename { .. } => 1,
+        atlas_core::Op::Put { .. } => 2,
+        atlas_core::Op::SetMode { .. } => 3,
+    }
 }
 
 fn apply_scope_map(
@@ -119,7 +175,14 @@ fn cache_view(
 ) -> Result<(), Error> {
     let tree = encode_tree(&view.entries)?;
     let scopes = encode_scopes(&view.scopes)?;
-    index.put_view_cache(&principal.to_string(), &id.to_string(), &tree, &scopes)?;
+    let conflicts = encode_conflicts(&view.conflicts, &view.conflict_seals)?;
+    index.put_view_cache(
+        &principal.to_string(),
+        &id.to_string(),
+        &tree,
+        &scopes,
+        &conflicts,
+    )?;
     Ok(())
 }
 

@@ -57,6 +57,7 @@ pub fn verify_repository(
                     layer_ref.commitment
                 ))
             })?;
+            crate::deps::verify_deps(store, access, keys, id, layer_ref.scope_id, &layer.deps)?;
             layers_opened += 1;
             if deep {
                 for op in &layer.ops {
@@ -68,6 +69,21 @@ pub fn verify_repository(
                             get_blob(store, layer_ref.scope_id, scope_keys, *blob).map_err(
                                 |_| Error::Verify(format!("blob check failed for {path}")),
                             )?;
+                        }
+                    }
+                }
+                for conflict in &layer.conflicts {
+                    for side in conflict.sides.iter().chain(conflict.base.iter()) {
+                        let Some(side_keys) = keys.get(&side.scope) else {
+                            continue;
+                        };
+                        for blob in &side.blob_refs {
+                            get_blob(store, side.scope, side_keys, *blob).map_err(|_| {
+                                Error::Verify(format!(
+                                    "conflict blob check failed for {}",
+                                    conflict.path
+                                ))
+                            })?;
                         }
                     }
                 }

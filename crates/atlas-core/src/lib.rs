@@ -1,3 +1,4 @@
+pub mod conflict;
 pub mod encoding;
 pub mod error;
 pub mod hash;
@@ -5,6 +6,7 @@ pub mod id;
 pub mod object;
 pub mod path;
 
+pub use conflict::{Conflict, ConflictSide};
 pub use encoding::{decode, encode};
 pub use error::Error;
 pub use hash::{

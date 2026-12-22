@@ -25,6 +25,7 @@ pub fn sample_layer() -> LayerPlain {
         salt: vec![3u8; 32],
         checkpoint: None,
         note: None,
+        conflicts: vec![],
     }
 }
 

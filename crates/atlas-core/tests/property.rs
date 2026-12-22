@@ -60,6 +60,7 @@ fn arb_layer() -> impl Strategy<Value = LayerPlain> {
             salt: salt.to_vec(),
             checkpoint: None,
             note,
+            conflicts: vec![],
         })
 }
 

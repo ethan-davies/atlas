@@ -65,6 +65,17 @@ Every object starts with key `0` as `version = 1`.
 | 3 | salt (32 bytes) |
 | 4 | checkpoint |
 | 5 | note |
+| 6 | conflicts (omitted when empty) |
+
+### Conflict
+
+| Key | Field |
+| --- | --- |
+| 0 | path |
+| 1 | file ID |
+| 2 | base side |
+| 3 | sides (`{0: blob refs, 1: mode, 2: scope ID}`) |
+| 4 | hidden side (true when a side is withheld from this view) |
 
 ### LayerSealed
 
