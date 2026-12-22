@@ -68,6 +68,17 @@ pub fn principal_record(keys: &PrincipalKeys) -> PrincipalRecord {
     }
 }
 
+pub fn principal_record_from_verifying(
+    verifying: &atlas_crypto::VerifyingKey,
+) -> Result<PrincipalRecord, Error> {
+    let wrapping = atlas_crypto::wrapping_public_from_verifying(verifying)?;
+    Ok(PrincipalRecord {
+        id: atlas_core::principal_id(verifying.as_bytes()),
+        verifying_key: verifying.as_bytes().to_vec(),
+        wrapping_key: wrapping.as_bytes().to_vec(),
+    })
+}
+
 pub fn wrap_scope_key(
     scope_id: ScopeId,
     epoch: u32,
@@ -97,12 +108,20 @@ pub fn unwrap_scope_keys(
             }
         }
         for grant in &scope.grants {
-            if grant.recipient_kind != 0 || grant.recipient_id.as_slice() != principal.as_bytes() {
+            let wrapped = if grant.recipient_kind == 0
+                && grant.recipient_id.as_slice() == principal.as_bytes()
+            {
+                Some(grant.wrapped_key.as_slice())
+            } else if grant.recipient_kind == 1 {
+                group_envelope(&grant.wrapped_key, principal)
+            } else {
+                None
+            };
+            let Some(wrapped) = wrapped else {
                 continue;
-            }
+            };
             let aad = wrap_aad(scope.id.as_bytes(), grant.epoch, principal.as_bytes());
-            let Ok(epoch_key) = atlas_crypto::unwrap_key(wrapping_secret, &grant.wrapped_key, &aad)
-            else {
+            let Ok(epoch_key) = atlas_crypto::unwrap_key(wrapping_secret, wrapped, &aad) else {
                 continue;
             };
             match &mut scope_keys {
@@ -115,6 +134,42 @@ pub fn unwrap_scope_keys(
         }
     }
     Ok(keys)
+}
+
+pub fn wrap_group_key(
+    state: &AccessState,
+    scope_id: ScopeId,
+    epoch: u32,
+    group: &str,
+    epoch_key: &[u8; 32],
+) -> Result<Vec<u8>, Error> {
+    let mut packed = Vec::new();
+    for member in state.group_members(group)? {
+        let wrapping = atlas_crypto::WrappingPublic::from_bytes(state.wrapping_key(*member)?);
+        let wrapped = wrap_scope_key(scope_id, epoch, *member, &wrapping, epoch_key)?;
+        packed.extend_from_slice(member.as_bytes());
+        packed.extend_from_slice(&(wrapped.len() as u16).to_be_bytes());
+        packed.extend_from_slice(&wrapped);
+    }
+    Ok(packed)
+}
+
+fn group_envelope(packed: &[u8], principal: PrincipalId) -> Option<&[u8]> {
+    let mut offset = 0;
+    while offset + 34 <= packed.len() {
+        let id = &packed[offset..offset + 32];
+        let len = u16::from_be_bytes(packed[offset + 32..offset + 34].try_into().ok()?) as usize;
+        offset += 34;
+        if offset + len > packed.len() {
+            return None;
+        }
+        let wrapped = &packed[offset..offset + len];
+        offset += len;
+        if id == principal.as_bytes() {
+            return Some(wrapped);
+        }
+    }
+    None
 }
 
 pub fn resolve_scope(state: &AccessState, label_or_id: &str) -> Result<ScopeId, Error> {

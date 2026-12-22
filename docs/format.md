@@ -140,8 +140,41 @@ The local access log is a sequence of frames: a 4-byte big-endian length followe
 | 5 | body |
 | 6 | signature (64 bytes) |
 
-Body kinds 0–12 are genesis through set-admins. Kind 13 is `rescope_layer` (`commitment`, `from_scope`, `to_scope`, `blobs`). Kind 14 is `history_cut` (`scope_id`, `commit_id`, `mode`: 0 full, 1 from-here, 2 squash).
+Body kinds 0–12 are genesis through set-admins. Kind 13 is `rescope_layer` (`commitment`, `from_scope`, `to_scope`, `blobs`). Kind 14 is `history_cut` (`scope_id`, `commit_id`, `mode`: 0 full, 1 from-here, 2 squash). Kind 15 is `add_group_member` (`name`, `member`). Kind 16 is `remove_group_member` (`name`, `member`).
+
+`AddPrincipal` records must use `id = BLAKE3("atlas/principal/v1" || verifying_key)` and a wrapping key derived from that verifying key.
+
+Group grants use recipient kind 1. The wrapped key is a concatenation of `principal_id || u16be length || envelope` for each current member.
 
 Entry hash is `BLAKE3("atlas/access-entry/v1" || canonical(entry without signature))`. The signature is Ed25519 over that hash. `prev` of seq 0 is 32 zero bytes.
+
+## Ref log
+
+Each ref has a signed log of frames: a 4-byte big-endian length followed by a canonical CBOR entry.
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | seq |
+| 2 | prev hash (32 bytes) |
+| 3 | name |
+| 4 | old commit (optional) |
+| 5 | new commit (optional) |
+| 6 | signer |
+| 7 | time (Unix seconds) |
+| 8 | signature (64 bytes) |
+
+Entry hash is `BLAKE3("atlas/ref-entry/v1" || canonical(entry without signature))`. The signature is Ed25519 over that hash. `prev` of seq 0 is 32 zero bytes.
+
+## Remote layout
+
+A dumb remote stores:
+
+- `access.log`
+- `policy/<policy_ref>`
+- `store/{blobs,layers,commits,trees}/...`
+- `refs/<name>`
+- `reflogs/<name>`
+- `secrets.sealed` when a secret catalog exists
 
 Golden vectors live in `crates/atlas-core/testdata/vectors/`.

@@ -6,7 +6,7 @@ use atlas_core::{Commit, CommitId, FORMAT_VERSION, LayerRef, ScopeId, commit_id}
 use atlas_crypto::sign;
 
 use super::{ATLAS_DIR, Repository};
-use crate::access::{resolve_scope, unwrap_scope_keys, wrap_scope_key};
+use crate::access::{resolve_scope, unwrap_scope_keys};
 use crate::error::Error;
 use crate::lifecycle::{
     collect_commits, current_grants, layers_for_scope, parse_cut, reseal_scope_layer,
@@ -31,6 +31,23 @@ impl Repository {
             },
         )?;
         self.record_op("scope rename")?;
+        Ok(())
+    }
+
+    pub fn revoke_scope_group(&mut self, scope: &str, group: &str) -> Result<(), Error> {
+        let scope_id = resolve_scope(&self.access.state, scope)?;
+        self.access.append(
+            self.keys_principal.id,
+            &self.keys_principal.secret,
+            EntryBody::Revoke {
+                scope_id,
+                recipient_kind: 1,
+                recipient_id: group.as_bytes().to_vec(),
+            },
+        )?;
+        self.rotate_scope_id(scope_id)?;
+        self.refresh_keys_and_view()?;
+        self.record_op("scope revoke")?;
         Ok(())
     }
 
@@ -180,8 +197,7 @@ impl Repository {
             {
                 let bytes = hex::decode(mapped)
                     .map_err(|_| Error::Message("invalid split mapping".into()))?;
-                self.index
-                    .set_ref(&name, Some(CommitId::try_from_slice(&bytes)?))?;
+                self.update_ref(&name, Some(CommitId::try_from_slice(&bytes)?))?;
             }
         }
         fs::write(
@@ -226,7 +242,7 @@ impl Repository {
         Ok(())
     }
 
-    fn rotate_scope_id(&mut self, scope_id: ScopeId) -> Result<(), Error> {
+    pub(crate) fn rotate_scope_id(&mut self, scope_id: ScopeId) -> Result<(), Error> {
         let current = self.access.state.scope(scope_id)?.clone();
         let next_epoch = current.epoch + 1;
         let epoch_key = random_bytes::<32>()?;
@@ -240,26 +256,15 @@ impl Repository {
                 epoch: next_epoch,
             },
         )?;
-        for ((kind, recipient_id), _) in grants {
-            if kind != 0 {
-                continue;
+        for (kind, recipient_id) in grants.keys() {
+            if *kind == 0 {
+                let principal = atlas_core::PrincipalId::try_from_slice(recipient_id)?;
+                self.grant_principal_epoch(scope_id, next_epoch, &epoch_key, principal)?;
+            } else if *kind == 1
+                && let Ok(name) = std::str::from_utf8(recipient_id)
+            {
+                self.grant_group_epoch(scope_id, next_epoch, &epoch_key, name)?;
             }
-            let principal = atlas_core::PrincipalId::try_from_slice(&recipient_id)?;
-            let wrapping = atlas_crypto::WrappingPublic::from_bytes(
-                self.access.state.wrapping_key(principal)?,
-            );
-            let wrapped = wrap_scope_key(scope_id, next_epoch, principal, &wrapping, &epoch_key)?;
-            self.access.append(
-                self.keys_principal.id,
-                &self.keys_principal.secret,
-                EntryBody::Grant {
-                    scope_id,
-                    epoch: next_epoch,
-                    recipient_kind: 0,
-                    recipient_id,
-                    wrapped_key: wrapped,
-                },
-            )?;
         }
         if published {
             self.access.append(
@@ -325,37 +330,46 @@ impl Repository {
         from_scope: ScopeId,
         to_scope: ScopeId,
     ) -> Result<(), Error> {
-        let holders: Vec<_> = current_grants(self.access.state.scope(from_scope)?)
-            .into_keys()
-            .filter(|(kind, _)| *kind == 0)
-            .map(|(_, id)| id)
-            .collect();
+        let grants = current_grants(self.access.state.scope(from_scope)?);
         let keys = self
             .scope_keys
             .get(&to_scope)
             .ok_or_else(|| Error::ScopeUnreadable(to_scope.to_string()))?
             .clone();
-        for recipient_id in holders {
-            let principal = atlas_core::PrincipalId::try_from_slice(&recipient_id)?;
-            if self.access.state.has_grant(to_scope, principal) {
-                continue;
+        for (kind, recipient_id) in grants.keys() {
+            if *kind == 0 {
+                let principal = atlas_core::PrincipalId::try_from_slice(recipient_id)?;
+                if self
+                    .access
+                    .state
+                    .scope(to_scope)?
+                    .grants
+                    .iter()
+                    .any(|grant| {
+                        grant.epoch == keys.epoch
+                            && grant.recipient_kind == 0
+                            && grant.recipient_id.as_slice() == principal.as_bytes()
+                    })
+                {
+                    continue;
+                }
+                self.grant_principal_epoch(to_scope, keys.epoch, &keys.epoch_key, principal)?;
+            } else if *kind == 1
+                && let Ok(name) = std::str::from_utf8(recipient_id)
+                && !self
+                    .access
+                    .state
+                    .scope(to_scope)?
+                    .grants
+                    .iter()
+                    .any(|grant| {
+                        grant.epoch == keys.epoch
+                            && grant.recipient_kind == 1
+                            && grant.recipient_id == *recipient_id
+                    })
+            {
+                self.grant_group_epoch(to_scope, keys.epoch, &keys.epoch_key, name)?;
             }
-            let wrapping = atlas_crypto::WrappingPublic::from_bytes(
-                self.access.state.wrapping_key(principal)?,
-            );
-            let wrapped =
-                wrap_scope_key(to_scope, keys.epoch, principal, &wrapping, &keys.epoch_key)?;
-            self.access.append(
-                self.keys_principal.id,
-                &self.keys_principal.secret,
-                EntryBody::Grant {
-                    scope_id: to_scope,
-                    epoch: keys.epoch,
-                    recipient_kind: 0,
-                    recipient_id,
-                    wrapped_key: wrapped,
-                },
-            )?;
         }
         Ok(())
     }

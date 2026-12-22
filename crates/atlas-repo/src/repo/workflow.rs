@@ -102,7 +102,7 @@ impl Repository {
         })?;
         self.index.delete_meta("detached_head")?;
         let branch = self.head_branch()?;
-        self.index.set_ref(&branch, Some(id))?;
+        self.update_ref(&branch, Some(id))?;
         self.start_pending(&next)?;
         self.set_pending_renames(&[])?;
         self.record_op("commit")?;
@@ -225,7 +225,7 @@ impl Repository {
         let head = self.head_commit()?.ok_or_else(|| {
             Error::Message("cannot create a branch before the first commit".into())
         })?;
-        self.index.set_ref(name, Some(head))?;
+        self.update_ref(name, Some(head))?;
         self.record_op("branch")?;
         Ok(())
     }

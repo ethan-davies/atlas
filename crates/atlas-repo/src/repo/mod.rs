@@ -1,6 +1,9 @@
 mod admin;
+mod groups;
 mod history_ops;
 mod lifecycle;
+mod refs;
+mod remote;
 mod secrets;
 mod workflow;
 mod working;
@@ -67,6 +70,18 @@ pub struct PrincipalInfo {
     pub active: bool,
 }
 
+#[derive(Clone, Debug)]
+pub struct GroupInfo {
+    pub name: String,
+    pub members: Vec<atlas_core::PrincipalId>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RemoteInfo {
+    pub name: String,
+    pub url: String,
+}
+
 pub struct Repository {
     pub(crate) root: PathBuf,
     pub(crate) config: Config,
@@ -97,6 +112,7 @@ impl Repository {
 
         let policy = Policy::builtin()?;
         fs::write(atlas_dir.join(POLICY_FILE), Policy::default_source())?;
+        crate::sync::store_policy(&atlas_dir, Policy::default_source())?;
 
         let access = bootstrap_access(&atlas_dir.join("access.log"), &founder)?;
         let scope_keys = unwrap_scope_keys(&access.state, founder.id, &founder.wrapping_secret)?;
@@ -195,6 +211,7 @@ impl Repository {
         let target = self.current_view()?;
         self.materialize_view(&current, &target)?;
         self.index.set_cursor(id)?;
+        self.reconcile_ref_logs()?;
         Ok(id)
     }
 

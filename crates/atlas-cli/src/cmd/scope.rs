@@ -14,12 +14,16 @@ pub enum ScopeCommand {
     Grant {
         scope: String,
         #[arg(long)]
-        principal: String,
+        principal: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
     },
     Revoke {
         scope: String,
         #[arg(long)]
-        principal: String,
+        principal: Option<String>,
+        #[arg(long)]
+        group: Option<String>,
     },
     Rotate {
         scope: String,
@@ -74,16 +78,44 @@ pub fn run(repo: &mut Repository, command: ScopeCommand) -> Result<(), String> {
             println!("renamed {scope} to {label}");
             Ok(())
         }
-        ScopeCommand::Grant { scope, principal } => {
-            repo.grant_scope(&scope, &principal)
-                .map_err(|err| err.to_string())?;
-            println!("granted {scope} to {principal}");
+        ScopeCommand::Grant {
+            scope,
+            principal,
+            group,
+        } => {
+            match (principal, group) {
+                (Some(principal), None) => {
+                    repo.grant_scope(&scope, &principal)
+                        .map_err(|err| err.to_string())?;
+                    println!("granted {scope} to {principal}");
+                }
+                (None, Some(group)) => {
+                    repo.grant_scope_group(&scope, &group)
+                        .map_err(|err| err.to_string())?;
+                    println!("granted {scope} to group {group}");
+                }
+                _ => return Err("grant requires --principal or --group".into()),
+            }
             Ok(())
         }
-        ScopeCommand::Revoke { scope, principal } => {
-            repo.revoke_scope(&scope, &principal)
-                .map_err(|err| err.to_string())?;
-            println!("revoked {scope} from {principal}");
+        ScopeCommand::Revoke {
+            scope,
+            principal,
+            group,
+        } => {
+            match (principal, group) {
+                (Some(principal), None) => {
+                    repo.revoke_scope(&scope, &principal)
+                        .map_err(|err| err.to_string())?;
+                    println!("revoked {scope} from {principal}");
+                }
+                (None, Some(group)) => {
+                    repo.revoke_scope_group(&scope, &group)
+                        .map_err(|err| err.to_string())?;
+                    println!("revoked {scope} from group {group}");
+                }
+                _ => return Err("revoke requires --principal or --group".into()),
+            }
             Ok(())
         }
         ScopeCommand::Rotate { scope } => {

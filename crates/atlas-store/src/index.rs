@@ -64,6 +64,21 @@ impl Index {
                 conflicts TEXT NOT NULL DEFAULT '[]',
                 PRIMARY KEY (principal, commit_id)
             );
+            CREATE TABLE IF NOT EXISTS ref_seen (
+                remote TEXT NOT NULL,
+                name TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                tip TEXT NOT NULL,
+                access_tip TEXT NOT NULL,
+                PRIMARY KEY (remote, name)
+            );
+            CREATE TABLE IF NOT EXISTS ref_meta (
+                name TEXT PRIMARY KEY,
+                visibility TEXT NOT NULL,
+                write_scopes TEXT NOT NULL,
+                write_principals TEXT NOT NULL,
+                flags INTEGER NOT NULL
+            );
             ",
         )?;
         let index = Self { conn };
@@ -295,6 +310,82 @@ impl Index {
     pub fn clear_view_cache(&self) -> Result<(), Error> {
         self.conn.execute("DELETE FROM view_cache", [])?;
         Ok(())
+    }
+
+    pub fn set_ref_seen(
+        &self,
+        remote: &str,
+        name: &str,
+        seq: u64,
+        tip: &str,
+        access_tip: &str,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO ref_seen(remote, name, seq, tip, access_tip) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(remote, name) DO UPDATE SET seq = excluded.seq, tip = excluded.tip, access_tip = excluded.access_tip",
+            params![remote, name, seq as i64, tip, access_tip],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_ref_seen(
+        &self,
+        remote: &str,
+        name: &str,
+    ) -> Result<Option<(u64, String, String)>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT seq, tip, access_tip FROM ref_seen WHERE remote = ?1 AND name = ?2",
+                params![remote, name],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)? as u64,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn set_ref_meta(
+        &self,
+        name: &str,
+        visibility: &str,
+        write_scopes: &str,
+        write_principals: &str,
+        flags: u32,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO ref_meta(name, visibility, write_scopes, write_principals, flags)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(name) DO UPDATE SET visibility = excluded.visibility,
+               write_scopes = excluded.write_scopes, write_principals = excluded.write_principals,
+               flags = excluded.flags",
+            params![name, visibility, write_scopes, write_principals, flags],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_ref_meta(&self, name: &str) -> Result<Option<(String, String, String, u32)>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT visibility, write_scopes, write_principals, flags FROM ref_meta WHERE name = ?1",
+                params![name],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, i64>(3)? as u32,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
     }
 
     pub fn delete_meta(&self, key: &str) -> Result<(), Error> {

@@ -58,6 +58,55 @@ impl ObjectStore {
         Ok(path.exists())
     }
 
+    pub fn has_blob(&self, id: BlobId) -> Result<bool, Error> {
+        Ok(self.object_path("blobs", &id.to_string())?.exists())
+    }
+
+    pub fn has_commit(&self, id: CommitId) -> Result<bool, Error> {
+        Ok(self.object_path("commits", &id.to_string())?.exists())
+    }
+
+    pub fn list_blobs(&self) -> Result<Vec<BlobId>, Error> {
+        self.list_ids("blobs")?
+            .into_iter()
+            .map(|hex| parse_id(&hex).map(BlobId::from_bytes))
+            .collect()
+    }
+
+    pub fn list_layers(&self) -> Result<Vec<Commitment>, Error> {
+        self.list_ids("layers")?
+            .into_iter()
+            .map(|hex| parse_id(&hex).map(Commitment::from_bytes))
+            .collect()
+    }
+
+    pub fn list_commits(&self) -> Result<Vec<CommitId>, Error> {
+        self.list_ids("commits")?
+            .into_iter()
+            .map(|hex| parse_id(&hex).map(CommitId::from_bytes))
+            .collect()
+    }
+
+    pub fn get_blob_bytes(&self, id: BlobId) -> Result<Vec<u8>, Error> {
+        self.get_blob(id)
+    }
+
+    pub fn put_raw(&self, kind: &str, id: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.write_if_absent(kind, id, bytes)
+    }
+
+    pub fn replace_raw(&self, kind: &str, id: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.write_replace(kind, id, bytes)
+    }
+
+    pub fn get_raw(&self, kind: &'static str, id: &str) -> Result<Vec<u8>, Error> {
+        self.read(kind, id)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn put_commit(&self, commit: &Commit) -> Result<CommitId, Error> {
         let id = commit_id(commit)?;
         let bytes = commit.encode()?;
@@ -95,6 +144,36 @@ impl ObjectStore {
             });
         }
         Ok(entries)
+    }
+
+    fn list_ids(&self, kind: &str) -> Result<Vec<String>, Error> {
+        let dir = self.root.join(kind);
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::new();
+        for prefix in fs::read_dir(&dir)? {
+            let prefix = prefix?;
+            if !prefix.file_type()?.is_dir() {
+                continue;
+            }
+            let prefix_name = prefix.file_name();
+            let prefix_name = prefix_name.to_string_lossy();
+            for entry in fs::read_dir(prefix.path())? {
+                let entry = entry?;
+                if !entry.file_type()?.is_file() {
+                    continue;
+                }
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if name.ends_with(".tmp") {
+                    continue;
+                }
+                ids.push(format!("{prefix_name}{name}"));
+            }
+        }
+        ids.sort();
+        Ok(ids)
     }
 
     fn object_path(&self, kind: &str, id: &str) -> Result<PathBuf, Error> {
@@ -157,4 +236,12 @@ impl ObjectStore {
         fs::rename(&tmp, &path)?;
         Ok(())
     }
+}
+
+fn parse_id(hex_id: &str) -> Result<[u8; 32], Error> {
+    let bytes =
+        hex::decode(hex_id).map_err(|_| Error::Index(format!("invalid object id {hex_id}")))?;
+    bytes
+        .try_into()
+        .map_err(|_| Error::Index(format!("invalid object id {hex_id}")))
 }

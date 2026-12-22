@@ -22,4 +22,8 @@ pub enum Error {
     Unwrap,
     #[error("invalid wrapping key")]
     InvalidWrappingKey,
+    #[error("invalid OpenSSH key")]
+    InvalidSshKey,
+    #[error("encrypted OpenSSH keys are not supported")]
+    EncryptedSshKey,
 }

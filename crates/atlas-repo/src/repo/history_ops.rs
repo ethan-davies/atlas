@@ -93,7 +93,7 @@ impl Repository {
             let current = self.working_view()?;
             self.materialize_view(&current, &view)?;
             let branch = self.head_branch()?;
-            self.index.set_ref(&branch, Some(theirs_id))?;
+            self.update_ref(&branch, Some(theirs_id))?;
             self.start_pending(&view)?;
             self.record_op("merge")?;
             return Ok(theirs_id);
@@ -131,7 +131,7 @@ impl Repository {
         let current = self.working_view()?;
         self.materialize_view(&current, &merged.view)?;
         let branch = self.head_branch()?;
-        self.index.set_ref(&branch, Some(id))?;
+        self.update_ref(&branch, Some(id))?;
         self.start_pending(&merged.view)?;
         self.record_op("merge")?;
         Ok(id)
@@ -145,7 +145,7 @@ impl Repository {
         let current = self.working_view()?;
         self.materialize_view(&current, &view)?;
         let branch = self.head_branch()?;
-        self.index.set_ref(&branch, Some(new_head))?;
+        self.update_ref(&branch, Some(new_head))?;
         self.start_pending(&view)?;
         self.record_op("rebase")?;
         Ok(new_head)
@@ -178,7 +178,7 @@ impl Repository {
             reuse: None,
         })?;
         let branch = self.head_branch()?;
-        self.index.set_ref(&branch, Some(id))?;
+        self.update_ref(&branch, Some(id))?;
         self.start_pending(&next)?;
         self.record_op("amend")?;
         Ok(id)

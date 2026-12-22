@@ -69,6 +69,10 @@ pub fn verify_repository(
             else {
                 continue;
             };
+            let sealed = store.get_layer(layer_ref.commitment)?;
+            if scope_keys.epoch_key_for(sealed.epoch).is_none() {
+                continue;
+            }
             let layer = open_layer(store, scope_keys, layer_ref.commitment).map_err(|_| {
                 Error::Verify(format!(
                     "forged or unreadable commitment {}",

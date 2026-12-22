@@ -122,9 +122,45 @@ impl AccessState {
         let Ok(scope) = self.scope(scope_id) else {
             return false;
         };
-        scope.grants.iter().any(|grant| {
-            grant.recipient_kind == 0 && grant.recipient_id.as_slice() == principal.as_bytes()
-        })
+        scope
+            .grants
+            .iter()
+            .any(|grant| self.grant_covers(grant, principal))
+    }
+
+    pub fn grant_covers(&self, grant: &GrantState, principal: PrincipalId) -> bool {
+        if grant.recipient_kind == 0 {
+            return grant.recipient_id.as_slice() == principal.as_bytes();
+        }
+        if grant.recipient_kind == 1
+            && let Ok(name) = std::str::from_utf8(&grant.recipient_id)
+            && let Some(members) = self.groups.get(name)
+        {
+            return members.contains(&principal);
+        }
+        false
+    }
+
+    pub fn group_members(&self, name: &str) -> Result<&[PrincipalId], Error> {
+        self.groups
+            .get(name)
+            .map(Vec::as_slice)
+            .ok_or_else(|| Error::UnknownGroup(name.into()))
+    }
+
+    pub fn scopes_granted_to_group(&self, name: &str) -> Vec<ScopeId> {
+        self.scopes
+            .values()
+            .filter(|scope| {
+                !scope.deleted
+                    && scope.grants.iter().any(|grant| {
+                        grant.epoch == scope.epoch
+                            && grant.recipient_kind == 1
+                            && grant.recipient_id == name.as_bytes()
+                    })
+            })
+            .map(|scope| scope.id)
+            .collect()
     }
 
     pub fn blob_scope(&self, blob: BlobId, fallback: ScopeId) -> ScopeId {
@@ -151,7 +187,34 @@ impl AccessState {
             }
             EntryBody::CreateGroup { name, members } => {
                 self.require_admin(entry.author)?;
-                self.groups.insert(name.clone(), members.clone());
+                if name.is_empty() {
+                    return Err(Error::Invalid("group name is empty".into()));
+                }
+                if self.groups.contains_key(name) {
+                    return Err(Error::DuplicateGroup(name.clone()));
+                }
+                self.require_members(members)?;
+                self.groups.insert(name.clone(), unique_members(members));
+            }
+            EntryBody::AddGroupMember { name, member } => {
+                self.require_admin(entry.author)?;
+                self.principal(*member)?;
+                let members = self
+                    .groups
+                    .get_mut(name)
+                    .ok_or_else(|| Error::UnknownGroup(name.clone()))?;
+                if !members.contains(member) {
+                    members.push(*member);
+                    members.sort();
+                }
+            }
+            EntryBody::RemoveGroupMember { name, member } => {
+                self.require_admin(entry.author)?;
+                let members = self
+                    .groups
+                    .get_mut(name)
+                    .ok_or_else(|| Error::UnknownGroup(name.clone()))?;
+                members.retain(|id| id != member);
             }
             EntryBody::CreateScope {
                 scope_id,
@@ -323,13 +386,18 @@ impl AccessState {
     }
 
     fn insert_principal(&mut self, principal: PrincipalRecord) -> Result<(), Error> {
-        if principal.verifying_key.len() != 32 || principal.wrapping_key.len() != 32 {
-            return Err(Error::Invalid("principal keys must be 32 bytes".into()));
-        }
+        validate_principal(&principal)?;
         if self.principals.contains_key(&principal.id) {
             return Err(Error::DuplicatePrincipal(principal.id.to_string()));
         }
         self.principals.insert(principal.id, principal);
+        Ok(())
+    }
+
+    fn require_members(&self, members: &[PrincipalId]) -> Result<(), Error> {
+        for member in members {
+            self.principal(*member)?;
+        }
         Ok(())
     }
 
@@ -340,4 +408,32 @@ impl AccessState {
             Err(Error::Unauthorized)
         }
     }
+}
+
+pub fn validate_principal(principal: &PrincipalRecord) -> Result<(), Error> {
+    if principal.verifying_key.len() != 32 || principal.wrapping_key.len() != 32 {
+        return Err(Error::Invalid("principal keys must be 32 bytes".into()));
+    }
+    let verifying: [u8; 32] = principal
+        .verifying_key
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::Invalid("verifying key must be 32 bytes".into()))?;
+    if principal.id != atlas_core::principal_id(&verifying) {
+        return Err(Error::Invalid("principal id mismatch".into()));
+    }
+    let expected = atlas_crypto::wrapping_public_from_verifying(
+        &atlas_crypto::VerifyingKey::from_bytes(verifying),
+    )?;
+    if principal.wrapping_key.as_slice() != expected.as_bytes() {
+        return Err(Error::Invalid("principal wrapping key mismatch".into()));
+    }
+    Ok(())
+}
+
+fn unique_members(members: &[PrincipalId]) -> Vec<PrincipalId> {
+    let mut unique = members.to_vec();
+    unique.sort();
+    unique.dedup();
+    unique
 }

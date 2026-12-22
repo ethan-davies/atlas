@@ -2,7 +2,7 @@
 
 Atlas is a distributed version control system with content-level access control.
 
-This repository contains the object format, a local repository, and the `atlas` CLI.
+This repository contains the object format, a local repository, dumb-storage remotes, and the `atlas` CLI.
 
 ## Layout
 
@@ -12,7 +12,8 @@ This repository contains the object format, a local repository, and the `atlas` 
 - `crates/atlas-accesslog` — access log entries, verification, state replay
 - `crates/atlas-store` — loose object store and SQLite index
 - `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
-- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, and operation log
+- `crates/atlas-remote` — folder, SSH, and object-store remotes
+- `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
 - `docs/format.md` — frozen v1 object encoding
@@ -37,6 +38,13 @@ cargo run -p atlas-cli -- undo
 cargo run -p atlas-cli -- scope list
 cargo run -p atlas-cli -- policy explain README.md
 cargo run -p atlas-cli -- principal add
+cargo run -p atlas-cli -- principal export
+cargo run -p atlas-cli -- principal add --key "ssh-ed25519 AAAA..."
+cargo run -p atlas-cli -- group create readers
+cargo run -p atlas-cli -- remote add origin ../atlas-remote
+cargo run -p atlas-cli -- push
+cargo run -p atlas-cli -- clone ../atlas-remote ../atlas-clone
+cargo run -p atlas-cli -- fetch
 cargo run -p atlas-cli -- verify --deep
 cargo run -p atlas-cli -- scope publish embargo-CVE --cut full
 cargo run -p atlas-cli -- secrets set prod/db_url postgres://local

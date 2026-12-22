@@ -91,6 +91,14 @@ pub enum EntryBody {
         commit_id: CommitId,
         mode: u8,
     },
+    AddGroupMember {
+        name: String,
+        member: PrincipalId,
+    },
+    RemoveGroupMember {
+        name: String,
+        member: PrincipalId,
+    },
 }
 
 pub const CUT_FULL: u8 = 0;
@@ -167,6 +175,9 @@ struct BodyWire {
     #[cbor(key = 20)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mode: Option<u8>,
+    #[cbor(key = 21)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    member: Option<PrincipalId>,
 }
 
 impl From<&EntryBody> for BodyWire {
@@ -193,6 +204,7 @@ impl From<&EntryBody> for BodyWire {
             blobs: None,
             commit_id: None,
             mode: None,
+            member: None,
         };
         match body {
             EntryBody::Genesis {
@@ -308,6 +320,16 @@ impl From<&EntryBody> for BodyWire {
                 wire.commit_id = Some(*commit_id);
                 wire.mode = Some(*mode);
             }
+            EntryBody::AddGroupMember { name, member } => {
+                wire.kind = 15;
+                wire.name = Some(name.clone());
+                wire.member = Some(*member);
+            }
+            EntryBody::RemoveGroupMember { name, member } => {
+                wire.kind = 16;
+                wire.name = Some(name.clone());
+                wire.member = Some(*member);
+            }
         }
         wire
     }
@@ -391,6 +413,14 @@ impl TryFrom<BodyWire> for EntryBody {
                     mode,
                 })
             }
+            15 => Ok(Self::AddGroupMember {
+                name: req(wire.name, "group name")?,
+                member: req(wire.member, "group member")?,
+            }),
+            16 => Ok(Self::RemoveGroupMember {
+                name: req(wire.name, "group name")?,
+                member: req(wire.member, "group member")?,
+            }),
             other => Err(Error::Invalid(format!("unknown access log kind {other}"))),
         }
     }

@@ -128,6 +128,10 @@ pub fn open_commit_layers(
         else {
             continue;
         };
+        let sealed = store.get_layer(layer_ref.commitment)?;
+        if scope_keys.epoch_key_for(sealed.epoch).is_none() {
+            continue;
+        }
         let layer = open_layer(store, scope_keys, layer_ref.commitment)?;
         opened.push((scope_id, layer_ref.commitment, layer));
     }

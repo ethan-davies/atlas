@@ -24,6 +24,10 @@ pub enum Error {
     DuplicateScope(String),
     #[error("principal {0} already exists")]
     DuplicatePrincipal(String),
+    #[error("group {0} already exists")]
+    DuplicateGroup(String),
+    #[error("unknown group {0}")]
+    UnknownGroup(String),
     #[error("access log signer is not authorized")]
     Unauthorized,
     #[error("access log entry is truncated")]

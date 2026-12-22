@@ -6,6 +6,9 @@ use std::process::ExitCode;
 
 use atlas_repo::Repository;
 use clap::{Parser, Subcommand};
+use cmd::group::GroupCommand;
+use cmd::principal::PrincipalCommand;
+use cmd::remote::RemoteCommand;
 use cmd::scope::ScopeCommand;
 use cmd::secrets::SecretsCommand;
 use print::{print_bisect, print_blame, print_diff, print_log, print_status};
@@ -20,6 +23,12 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Init,
+    Clone {
+        url: String,
+        dir: Option<String>,
+        #[arg(long)]
+        identity: Option<String>,
+    },
     Status,
     Log {
         path: Option<String>,
@@ -84,6 +93,20 @@ enum Command {
         #[command(subcommand)]
         command: PrincipalCommand,
     },
+    Group {
+        #[command(subcommand)]
+        command: GroupCommand,
+    },
+    Remote {
+        #[command(subcommand)]
+        command: RemoteCommand,
+    },
+    Fetch {
+        remote: Option<String>,
+    },
+    Push {
+        remote: Option<String>,
+    },
     Secrets {
         #[command(subcommand)]
         command: SecretsCommand,
@@ -123,12 +146,6 @@ enum PolicyCommand {
 }
 
 #[derive(Subcommand)]
-enum PrincipalCommand {
-    Add,
-    List,
-}
-
-#[derive(Subcommand)]
 enum ViewCommand {
     Status,
     Log { path: Option<String> },
@@ -153,6 +170,17 @@ fn run() -> Result<(), String> {
             let root = env::current_dir().map_err(|err| err.to_string())?;
             Repository::init(&root).map_err(|err| err.to_string())?;
             println!("initialized empty atlas repository");
+            Ok(())
+        }
+        Command::Clone { url, dir, identity } => {
+            let dest = match dir {
+                Some(dir) => std::path::PathBuf::from(dir),
+                None => env::current_dir().map_err(|err| err.to_string())?,
+            };
+            let (_repo, principal) = Repository::clone_repo(&url, &dest, identity.as_deref())
+                .map_err(|err| err.to_string())?;
+            println!("cloned into {}", dest.display());
+            println!("principal {principal}");
             Ok(())
         }
         Command::Status => print_status(&mut open_repo()?),
@@ -333,20 +361,29 @@ fn run() -> Result<(), String> {
         }
         Command::Principal { command } => {
             let mut repo = open_repo()?;
-            match command {
-                PrincipalCommand::Add => {
-                    let id = repo.add_principal().map_err(|err| err.to_string())?;
-                    println!("{id}");
-                    Ok(())
-                }
-                PrincipalCommand::List => {
-                    for principal in repo.principals().map_err(|err| err.to_string())? {
-                        let marker = if principal.active { "*" } else { " " };
-                        println!("{marker} {}", principal.id);
-                    }
-                    Ok(())
-                }
-            }
+            cmd::principal::run(&mut repo, command)
+        }
+        Command::Group { command } => {
+            let mut repo = open_repo()?;
+            cmd::group::run(&mut repo, command)
+        }
+        Command::Remote { command } => {
+            let mut repo = open_repo()?;
+            cmd::remote::run(&mut repo, command)
+        }
+        Command::Fetch { remote } => {
+            let mut repo = open_repo()?;
+            repo.fetch(remote.as_deref())
+                .map_err(|err| err.to_string())?;
+            println!("fetched");
+            Ok(())
+        }
+        Command::Push { remote } => {
+            let mut repo = open_repo()?;
+            repo.push(remote.as_deref())
+                .map_err(|err| err.to_string())?;
+            println!("pushed");
+            Ok(())
         }
         Command::View { principal, command } => {
             let mut repo = open_repo()?;

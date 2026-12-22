@@ -123,6 +123,83 @@ fn rescope_and_history_cut_replay() {
 }
 
 #[test]
+fn foreign_principal_and_group_replay() {
+    let (secret, founder) = founder();
+    let mut genesis = AccessEntry::unsigned(
+        0,
+        [0u8; 32],
+        1,
+        founder.id,
+        EntryBody::Genesis {
+            admins: vec![founder.id],
+            quorum: 1,
+            founder: founder.clone(),
+        },
+    );
+    genesis.sign(&secret).unwrap();
+    let mut entries = vec![genesis];
+
+    let guest_secret = SigningSecret::from_bytes([5u8; 32]);
+    let guest_public = verifying_key(&guest_secret);
+    let (_, guest_wrap) = wrapping_keys(&guest_secret).unwrap();
+    let guest = PrincipalRecord {
+        id: principal_id(guest_public.as_bytes()),
+        verifying_key: guest_public.as_bytes().to_vec(),
+        wrapping_key: guest_wrap.as_bytes().to_vec(),
+    };
+    let add = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        2,
+        EntryBody::AddPrincipal {
+            principal: guest.clone(),
+        },
+    )
+    .unwrap();
+    entries.push(add);
+
+    let mut bad = guest.clone();
+    bad.wrapping_key[0] ^= 1;
+    let bad_add = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        3,
+        EntryBody::AddPrincipal { principal: bad },
+    )
+    .unwrap();
+    assert!(verify_and_replay(&[entries.clone(), vec![bad_add]].concat()).is_err());
+
+    let create = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        3,
+        EntryBody::CreateGroup {
+            name: "readers".into(),
+            members: vec![guest.id],
+        },
+    )
+    .unwrap();
+    entries.push(create);
+    let add_member = sign_next(
+        &verify_and_replay(&entries).unwrap(),
+        founder.id,
+        &secret,
+        4,
+        EntryBody::AddGroupMember {
+            name: "readers".into(),
+            member: founder.id,
+        },
+    )
+    .unwrap();
+    entries.push(add_member);
+    let state = verify_and_replay(&entries).unwrap();
+    assert_eq!(state.group_members("readers").unwrap().len(), 2);
+}
+
+#[test]
 fn broken_chain_is_rejected() {
     let (secret, founder) = founder();
     let mut genesis = AccessEntry::unsigned(

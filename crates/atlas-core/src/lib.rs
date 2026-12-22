@@ -5,6 +5,7 @@ pub mod hash;
 pub mod id;
 pub mod object;
 pub mod path;
+pub mod reflog;
 
 pub use conflict::{Conflict, ConflictSide};
 pub use encoding::{decode, encode};
@@ -19,3 +20,4 @@ pub use object::{
     Ref, RefFlags, Scope, TreeEntry, WriteAudience,
 };
 pub use path::{normalize_path, validate_path, validate_tree};
+pub use reflog::{RefLogEntry, ZERO_HASH, decode_ref_log, encode_ref_log};

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -7,9 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::error::Error;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RemoteConfig {
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
     pub principal_id: String,
     pub auto_snapshot: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub remotes: BTreeMap<String, RemoteConfig>,
 }
 
 impl Config {
@@ -33,6 +41,7 @@ pub fn new_config(principal: PrincipalId) -> Config {
     Config {
         principal_id: principal.to_string(),
         auto_snapshot: true,
+        remotes: BTreeMap::new(),
     }
 }
 

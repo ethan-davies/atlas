@@ -121,3 +121,40 @@ fn history_commands() {
     );
     assert!(atlas(root, &["verify", "--deep"]).status.success());
 }
+
+#[test]
+fn remote_push_clone_and_fetch() {
+    let founder = tempdir().unwrap();
+    let remote = tempdir().unwrap();
+    let guest = tempdir().unwrap();
+    assert!(atlas(founder.path(), &["init"]).status.success());
+    write(founder.path(), "README.md", "hello\n");
+    assert!(
+        atlas(founder.path(), &["commit", "-m", "share"])
+            .status
+            .success()
+    );
+    assert!(
+        atlas(
+            founder.path(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()]
+        )
+        .status
+        .success()
+    );
+    assert!(atlas(founder.path(), &["push"]).status.success());
+    let cloned = atlas(
+        guest.path(),
+        &[
+            "clone",
+            remote.path().to_str().unwrap(),
+            guest.path().to_str().unwrap(),
+        ],
+    );
+    assert!(
+        cloned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cloned.stderr)
+    );
+    assert!(atlas(guest.path(), &["fetch"]).status.success());
+}

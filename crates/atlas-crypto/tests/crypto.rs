@@ -50,3 +50,14 @@ fn wrap_and_unwrap_scope_key() {
     );
     assert!(unwrap_key(&wrapping_secret, &wrapped, b"other").is_err());
 }
+
+#[test]
+fn ssh_ed25519_public_round_trip() {
+    let secret = SigningSecret::from_bytes([8u8; 32]);
+    let key = verifying_key(&secret);
+    let encoded = atlas_crypto::encode_ssh_ed25519_public(&key);
+    assert_eq!(
+        atlas_crypto::decode_ssh_ed25519_public(&encoded).unwrap(),
+        key
+    );
+}

@@ -7,16 +7,19 @@ pub mod conflict;
 pub mod deps;
 pub mod error;
 pub mod history;
+pub mod identity;
 pub mod keyring;
 pub mod lifecycle;
 pub mod merge;
 pub mod rand;
 pub mod rebase;
+pub mod reflog;
 pub mod rename;
 pub mod repo;
 pub mod scan;
 pub mod seal;
 pub mod secrets;
+pub mod sync;
 pub mod tree;
 pub mod verify;
 pub mod view;
@@ -25,5 +28,8 @@ pub use atlas_diff::{ChangeKind, PathChange};
 pub use bisect::BisectStatus;
 pub use blame::BlameLine;
 pub use error::Error;
-pub use repo::{BranchInfo, LogEntry, OpInfo, PrincipalInfo, Repository, ScopeInfo, Status};
+pub use repo::{
+    BranchInfo, GroupInfo, LogEntry, OpInfo, PrincipalInfo, RemoteInfo, Repository, ScopeInfo,
+    Status,
+};
 pub use verify::VerifyReport;
