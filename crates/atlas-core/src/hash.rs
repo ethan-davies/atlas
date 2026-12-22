@@ -1,0 +1,47 @@
+use crate::encoding::encode;
+use crate::error::Error;
+use crate::id::{CommitId, Commitment, PrincipalId};
+use crate::object::{Commit, LayerPlain};
+
+pub const DOMAIN_HASH: &str = "atlas/hash/v1";
+pub const DOMAIN_COMMIT: &str = "atlas/commit/v1";
+pub const DOMAIN_LAYER_PLAIN: &str = "atlas/layer-plain/v1";
+pub const DOMAIN_LAYER_COMMIT: &str = "atlas/layer-commit/v1";
+pub const DOMAIN_PRINCIPAL: &str = "atlas/principal/v1";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Hash(pub [u8; 32]);
+
+impl Hash {
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
+pub fn hash(domain: &str, data: &[u8]) -> Hash {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(domain.as_bytes());
+    hasher.update(data);
+    Hash(*hasher.finalize().as_bytes())
+}
+
+pub fn principal_id(public_key: &[u8; 32]) -> PrincipalId {
+    PrincipalId::from_bytes(hash(DOMAIN_PRINCIPAL, public_key).0)
+}
+
+pub fn layer_commitment(layer: &LayerPlain) -> Result<Commitment, Error> {
+    layer.validate()?;
+    let body = encode(&layer.body_without_salt())?;
+    let inner = hash(DOMAIN_LAYER_PLAIN, &body);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(DOMAIN_LAYER_COMMIT.as_bytes());
+    hasher.update(&layer.salt);
+    hasher.update(inner.as_bytes());
+    Ok(Commitment::from_bytes(*hasher.finalize().as_bytes()))
+}
+
+pub fn commit_id(commit: &Commit) -> Result<CommitId, Error> {
+    commit.validate()?;
+    let body = encode(&commit.body_without_signature())?;
+    Ok(CommitId::from_bytes(hash(DOMAIN_COMMIT, &body).0))
+}

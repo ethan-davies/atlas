@@ -1,0 +1,108 @@
+# Object format v1
+
+Objects are encoded as RFC 8949 §4.2.1 deterministic CBOR maps with unsigned integer keys. Decoding rejects trailing bytes, non-canonical encodings, unknown keys, and unknown versions.
+
+Byte strings carry identifiers, salts, nonces, signatures, and ciphertext. Integers use preferred encoding. Optional fields are omitted when absent.
+
+## Identifiers
+
+| Name | Length |
+| --- | --- |
+| Change ID, scope ID, file ID | 16 bytes |
+| Commit ID, principal ID, blob ID, commitment | 32 bytes |
+
+Principal ID is `BLAKE3("atlas/principal/v1" || ed25519_public_key)`.
+
+## Hashing
+
+`hash(domain, data) = BLAKE3(domain || data)`
+
+Layer commitment:
+
+1. Encode `LayerPlain` without the salt field.
+2. `inner = BLAKE3("atlas/layer-plain/v1" || body)`
+3. `commitment = BLAKE3("atlas/layer-commit/v1" || salt || inner)`
+
+Commit ID:
+
+`BLAKE3("atlas/commit/v1" || canonical(Commit without signature))`
+
+Commit layers are sorted by scope ID.
+
+## Common keys
+
+Every object starts with key `0` as `version = 1`.
+
+### Op
+
+| Key | Field |
+| --- | --- |
+| 0 | kind: 1 put, 2 delete, 3 rename, 4 set mode |
+| 1 | path |
+| 2 | file ID |
+| 3 | blob refs |
+| 4 | mode |
+| 5 | rename from |
+| 6 | rename to |
+
+### LayerPlain
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | ops |
+| 2 | deps |
+| 3 | salt (32 bytes) |
+| 4 | checkpoint |
+| 5 | note |
+
+### LayerSealed
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | scope ID |
+| 2 | epoch |
+| 3 | nonce (24 bytes) |
+| 4 | ciphertext |
+
+### Commit
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | change ID |
+| 2 | parents |
+| 3 | layers (`{0: scope ID, 1: commitment}`) |
+| 4 | policy ref |
+| 5 | author |
+| 6 | time (Unix seconds) |
+| 7 | message |
+| 8 | provenance |
+| 9 | signature (64 bytes) |
+
+### Scope
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | ID |
+| 2 | label |
+| 3 | epochs (`{0: n, 1: envelopes}`) |
+
+Envelope keys: `0` recipient kind (0 principal, 1 group), `1` recipient ID, `2` wrapped key.
+
+### Ref
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | name |
+| 2 | target |
+| 3 | visibility scope |
+| 4 | write audience (`{0: scopes, 1: principals}`) |
+| 5 | flags bitfield |
+
+Flag bits: 1 fast-forward only, 2 require review, 4 protected, 8 immutable.
+
+Golden vectors live in `crates/atlas-core/testdata/vectors/`.

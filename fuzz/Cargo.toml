@@ -1,0 +1,60 @@
+[package]
+name = "atlas-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+atlas-core = { path = "../crates/atlas-core" }
+
+[[bin]]
+name = "decode_commit"
+path = "fuzz_targets/decode_commit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_layer_plain"
+path = "fuzz_targets/decode_layer_plain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_layer_sealed"
+path = "fuzz_targets/decode_layer_sealed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_scope"
+path = "fuzz_targets/decode_scope.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_ref"
+path = "fuzz_targets/decode_ref.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_op"
+path = "fuzz_targets/decode_op.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1

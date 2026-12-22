@@ -1,0 +1,8 @@
+{
+  "name": "hash-empty",
+  "object": "hash",
+  "domain": "atlas/hash/v1",
+  "input_hex": "",
+  "canonical_hex": "",
+  "hash_hex": "55cfd4aba3a5bca896f0f8d9a949ef14e5809901354aad8f6a8129f9ad2dbce8"
+}
