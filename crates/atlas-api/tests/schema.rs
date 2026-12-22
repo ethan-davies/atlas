@@ -30,10 +30,14 @@ fn every_rpc_has_an_http_path() {
     assert_eq!(http_path("ViewTree"), "/v1/view_tree");
 }
 
+fn lf(text: String) -> String {
+    text.replace("\r\n", "\n")
+}
+
 #[test]
 fn generated_clients_match_schema() {
-    let typescript = std::fs::read_to_string("../../clients/typescript/atlas.ts").unwrap();
-    let python = std::fs::read_to_string("../../clients/python/atlas.py").unwrap();
+    let typescript = lf(std::fs::read_to_string("../../clients/typescript/atlas.ts").unwrap());
+    let python = lf(std::fs::read_to_string("../../clients/python/atlas.py").unwrap());
     assert_eq!(typescript, clients::typescript(SCHEMA_PROTO));
     assert_eq!(python, clients::python(SCHEMA_PROTO));
 }

@@ -122,25 +122,18 @@ async fn check_token_scope(allowed: &Client, repo: &str) -> CheckResult {
 }
 
 async fn check_view_filtered_events(allowed: &Client, denied: &Client, repo: &str) -> CheckResult {
-    let allowed_task = tokio::spawn({
-        let allowed = allowed.clone();
-        let repo = repo.to_string();
-        async move {
-            allowed
-                .collect_events(&repo, Duration::from_millis(1200))
-                .await
-        }
-    });
-    let denied_task = tokio::spawn({
-        let denied = denied.clone();
-        let repo = repo.to_string();
-        async move {
-            denied
-                .collect_events(&repo, Duration::from_millis(1200))
-                .await
-        }
-    });
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut allowed_sub = match allowed.subscribe_events(repo).await {
+        Ok(subscription) => subscription,
+        Err(err) => return fail("view_filtered_events", &err.to_string()),
+    };
+    let mut denied_sub = match denied.subscribe_events(repo).await {
+        Ok(subscription) => subscription,
+        Err(err) => return fail("view_filtered_events", &err.to_string()),
+    };
+    let allowed_task =
+        tokio::spawn(async move { allowed_sub.collect_for(Duration::from_millis(1200)).await });
+    let denied_task =
+        tokio::spawn(async move { denied_sub.collect_for(Duration::from_millis(1200)).await });
     let posted = allowed
         .post_status(repo, "conformance", "success", "view filter")
         .await;

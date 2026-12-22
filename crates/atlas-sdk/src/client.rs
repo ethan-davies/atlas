@@ -1,9 +1,20 @@
+use std::pin::Pin;
+
 use atlas_api::*;
+use futures_util::Stream;
+use futures_util::StreamExt;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::Error;
 use crate::identity::Identity;
+
+type EventByteStream = Pin<Box<dyn Stream<Item = Result<Vec<u8>, Error>> + Send>>;
+
+pub struct EventSubscription {
+    stream: EventByteStream,
+    buffer: String,
+}
 
 #[derive(Clone)]
 pub struct Client {
@@ -268,11 +279,7 @@ impl Client {
         .await
     }
 
-    pub async fn collect_events(
-        &self,
-        repo: &str,
-        wait: std::time::Duration,
-    ) -> Result<Vec<Event>, Error> {
+    pub async fn subscribe_events(&self, repo: &str) -> Result<EventSubscription, Error> {
         let response = self
             .http
             .post(format!("{}/v1/subscribe", self.base))
@@ -292,36 +299,24 @@ impl Client {
                 response.status()
             )));
         }
-        let mut events = Vec::new();
-        let mut stream = response.bytes_stream();
-        let deadline = tokio::time::Instant::now() + wait;
-        let mut buffer = String::new();
-        loop {
-            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if remaining.is_zero() {
-                break;
-            }
-            match tokio::time::timeout(remaining, futures_util::StreamExt::next(&mut stream)).await
-            {
-                Ok(Some(Ok(chunk))) => {
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
-                    while let Some(index) = buffer.find("\n\n") {
-                        let frame = buffer[..index].to_string();
-                        buffer = buffer[index + 2..].to_string();
-                        for line in frame.lines() {
-                            if let Some(data) = line.strip_prefix("data:")
-                                && let Ok(event) = serde_json::from_str::<Event>(data.trim())
-                            {
-                                events.push(event);
-                            }
-                        }
-                    }
-                }
-                Ok(Some(Err(err))) => return Err(Error::Http(err)),
-                Ok(None) | Err(_) => break,
-            }
-        }
-        Ok(events)
+        let stream = Box::pin(
+            response
+                .bytes_stream()
+                .map(|chunk| chunk.map(|bytes| bytes.to_vec()).map_err(Error::from)),
+        );
+        Ok(EventSubscription {
+            stream,
+            buffer: String::new(),
+        })
+    }
+
+    pub async fn collect_events(
+        &self,
+        repo: &str,
+        wait: std::time::Duration,
+    ) -> Result<Vec<Event>, Error> {
+        let mut subscription = self.subscribe_events(repo).await?;
+        subscription.collect_for(wait).await
     }
 
     pub async fn challenge(
@@ -378,5 +373,46 @@ impl Client {
             )));
         }
         Ok(response.json().await?)
+    }
+}
+
+impl EventSubscription {
+    pub async fn collect_for(&mut self, wait: std::time::Duration) -> Result<Vec<Event>, Error> {
+        let mut events = Vec::new();
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match tokio::time::timeout(remaining, self.stream.next()).await {
+                Ok(Some(Ok(chunk))) => {
+                    self.buffer.push_str(&String::from_utf8_lossy(&chunk));
+                    while let Some((index, sep_len)) = next_sse_frame(&self.buffer) {
+                        let frame = self.buffer[..index].to_string();
+                        self.buffer = self.buffer[index + sep_len..].to_string();
+                        for line in frame.lines() {
+                            if let Some(data) = line.strip_prefix("data:")
+                                && let Ok(event) = serde_json::from_str::<Event>(data.trim())
+                            {
+                                events.push(event);
+                            }
+                        }
+                    }
+                }
+                Ok(Some(Err(err))) => return Err(err),
+                Ok(None) | Err(_) => break,
+            }
+        }
+        Ok(events)
+    }
+}
+
+fn next_sse_frame(buffer: &str) -> Option<(usize, usize)> {
+    match (buffer.find("\r\n\r\n"), buffer.find("\n\n")) {
+        (Some(crlf), Some(lf)) if crlf <= lf => Some((crlf, 4)),
+        (Some(crlf), None) => Some((crlf, 4)),
+        (_, Some(lf)) => Some((lf, 2)),
+        (None, None) => None,
     }
 }
