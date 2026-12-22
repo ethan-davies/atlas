@@ -1,13 +1,17 @@
 use crate::encoding::encode;
 use crate::error::Error;
-use crate::id::{CommitId, Commitment, PrincipalId};
-use crate::object::{Commit, LayerPlain};
+use crate::id::{BlobId, CommitId, Commitment, PrincipalId};
+use crate::object::{Commit, LayerPlain, TreeEntry};
+use crate::path::validate_tree;
 
 pub const DOMAIN_HASH: &str = "atlas/hash/v1";
 pub const DOMAIN_COMMIT: &str = "atlas/commit/v1";
 pub const DOMAIN_LAYER_PLAIN: &str = "atlas/layer-plain/v1";
 pub const DOMAIN_LAYER_COMMIT: &str = "atlas/layer-commit/v1";
 pub const DOMAIN_PRINCIPAL: &str = "atlas/principal/v1";
+pub const DOMAIN_BLOB: &str = "atlas/blob/v1";
+pub const DOMAIN_TREE: &str = "atlas/tree/v1";
+pub const DOMAIN_POLICY: &str = "atlas/policy/v1";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Hash(pub [u8; 32]);
@@ -44,4 +48,27 @@ pub fn commit_id(commit: &Commit) -> Result<CommitId, Error> {
     commit.validate()?;
     let body = encode(&commit.body_without_signature())?;
     Ok(CommitId::from_bytes(hash(DOMAIN_COMMIT, &body).0))
+}
+
+pub fn blob_id(bytes: &[u8]) -> BlobId {
+    BlobId::from_bytes(hash(DOMAIN_BLOB, bytes).0)
+}
+
+pub fn encode_tree(entries: &[TreeEntry]) -> Result<Vec<u8>, Error> {
+    validate_tree(entries)?;
+    encode(&entries)
+}
+
+pub fn decode_tree(bytes: &[u8]) -> Result<Vec<TreeEntry>, Error> {
+    let entries: Vec<TreeEntry> = crate::encoding::decode(bytes)?;
+    validate_tree(&entries)?;
+    Ok(entries)
+}
+
+pub fn tree_id(entries: &[TreeEntry]) -> Result<Hash, Error> {
+    Ok(hash(DOMAIN_TREE, &encode_tree(entries)?))
+}
+
+pub fn empty_policy_ref() -> Commitment {
+    Commitment::from_bytes(hash(DOMAIN_POLICY, &[]).0)
 }

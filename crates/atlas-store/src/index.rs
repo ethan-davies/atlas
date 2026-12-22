@@ -1,0 +1,277 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use atlas_core::CommitId;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+use crate::error::Error;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoState {
+    pub head_branch: String,
+    pub refs: BTreeMap<String, Option<String>>,
+    pub pending_commit: Option<String>,
+    pub wc_tree: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Operation {
+    pub id: i64,
+    pub created_at: i64,
+    pub command: String,
+    pub state: RepoState,
+}
+
+pub struct Index {
+    conn: Connection,
+}
+
+impl Index {
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS refs (
+                name TEXT PRIMARY KEY,
+                target TEXT
+            );
+            CREATE TABLE IF NOT EXISTS oplog (
+                id INTEGER PRIMARY KEY,
+                created_at INTEGER NOT NULL,
+                command TEXT NOT NULL,
+                state TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS oplog_cursor (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                current_op INTEGER NOT NULL
+            );
+            ",
+        )?;
+        Ok(Self { conn })
+    }
+
+    pub fn set_meta(&self, key: &str, value: &str) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_meta(&self, key: &str) -> Result<Option<String>, Error> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value)
+    }
+
+    pub fn set_ref(&self, name: &str, target: Option<CommitId>) -> Result<(), Error> {
+        let target = target.map(|id| id.to_string());
+        self.conn.execute(
+            "INSERT INTO refs(name, target) VALUES (?1, ?2)
+             ON CONFLICT(name) DO UPDATE SET target = excluded.target",
+            params![name, target],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_ref(&self, name: &str) -> Result<Option<Option<CommitId>>, Error> {
+        let row: Option<Option<String>> = self
+            .conn
+            .query_row(
+                "SELECT target FROM refs WHERE name = ?1",
+                params![name],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match row {
+            None => Ok(None),
+            Some(None) => Ok(Some(None)),
+            Some(Some(hex)) => Ok(Some(Some(parse_commit_id(&hex)?))),
+        }
+    }
+
+    pub fn list_refs(&self) -> Result<BTreeMap<String, Option<CommitId>>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT name, target FROM refs ORDER BY name")?;
+        let rows = stmt.query_map([], |row| {
+            let name: String = row.get(0)?;
+            let target: Option<String> = row.get(1)?;
+            Ok((name, target))
+        })?;
+        let mut refs = BTreeMap::new();
+        for row in rows {
+            let (name, target) = row?;
+            let target = match target {
+                Some(hex) => Some(parse_commit_id(&hex)?),
+                None => None,
+            };
+            refs.insert(name, target);
+        }
+        Ok(refs)
+    }
+
+    pub fn replace_refs(&self, refs: &BTreeMap<String, Option<CommitId>>) -> Result<(), Error> {
+        self.conn.execute("DELETE FROM refs", [])?;
+        for (name, target) in refs {
+            self.set_ref(name, *target)?;
+        }
+        Ok(())
+    }
+
+    pub fn append_op(
+        &self,
+        created_at: i64,
+        command: &str,
+        state: &RepoState,
+    ) -> Result<i64, Error> {
+        let cursor = self.cursor()?;
+        if cursor > 0 {
+            self.conn
+                .execute("DELETE FROM oplog WHERE id > ?1", params![cursor])?;
+        }
+        let encoded = serde_json::to_string(state)?;
+        self.conn.execute(
+            "INSERT INTO oplog(created_at, command, state) VALUES (?1, ?2, ?3)",
+            params![created_at, command, encoded],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.set_cursor(id)?;
+        Ok(id)
+    }
+
+    pub fn list_ops(&self) -> Result<Vec<Operation>, Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, created_at, command, state FROM oplog ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+            ))
+        })?;
+        let mut ops = Vec::new();
+        for row in rows {
+            let (id, created_at, command, state) = row?;
+            ops.push(Operation {
+                id,
+                created_at,
+                command,
+                state: serde_json::from_str(&state)?,
+            });
+        }
+        Ok(ops)
+    }
+
+    pub fn get_op(&self, id: i64) -> Result<Operation, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT id, created_at, command, state FROM oplog WHERE id = ?1",
+                params![id],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or_else(|| Error::Index(format!("operation {id} not found")))?;
+        Ok(Operation {
+            id: row.0,
+            created_at: row.1,
+            command: row.2,
+            state: serde_json::from_str(&row.3)?,
+        })
+    }
+
+    pub fn cursor(&self) -> Result<i64, Error> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT current_op FROM oplog_cursor WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.unwrap_or(0))
+    }
+
+    pub fn set_cursor(&self, id: i64) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO oplog_cursor(id, current_op) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET current_op = excluded.current_op",
+            params![id],
+        )?;
+        Ok(())
+    }
+
+    pub fn snapshot_state(&self) -> Result<RepoState, Error> {
+        let head_branch = self
+            .get_meta("head_branch")?
+            .ok_or_else(|| Error::Index("missing head_branch".into()))?;
+        let pending_commit = self.get_meta("pending_commit")?;
+        let wc_tree = self.get_meta("wc_tree")?;
+        let mut refs = BTreeMap::new();
+        for (name, target) in self.list_refs()? {
+            refs.insert(name, target.map(|id| id.to_string()));
+        }
+        Ok(RepoState {
+            head_branch,
+            refs,
+            pending_commit,
+            wc_tree,
+        })
+    }
+
+    pub fn restore_state(&self, state: &RepoState) -> Result<(), Error> {
+        self.set_meta("head_branch", &state.head_branch)?;
+        match &state.pending_commit {
+            Some(value) => self.set_meta("pending_commit", value)?,
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'pending_commit'", [])?;
+            }
+        }
+        match &state.wc_tree {
+            Some(value) => self.set_meta("wc_tree", value)?,
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'wc_tree'", [])?;
+            }
+        }
+        let mut refs = BTreeMap::new();
+        for (name, target) in &state.refs {
+            let parsed = match target {
+                Some(hex) => Some(parse_commit_id(hex)?),
+                None => None,
+            };
+            refs.insert(name.clone(), parsed);
+        }
+        self.replace_refs(&refs)?;
+        Ok(())
+    }
+}
+
+fn parse_commit_id(hex: &str) -> Result<CommitId, Error> {
+    let bytes = hex::decode(hex).map_err(|_| Error::Index(format!("invalid commit id {hex}")))?;
+    CommitId::try_from_slice(&bytes).map_err(Error::from)
+}

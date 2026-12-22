@@ -22,4 +22,10 @@ pub enum Error {
     InvalidNonce,
     #[error("signature must be 64 bytes")]
     InvalidSignature,
+    #[error("invalid repository path: {0}")]
+    InvalidPath(String),
+    #[error("tree entries are not sorted by path")]
+    UnsortedTree,
+    #[error("tree contains duplicate path {0}")]
+    DuplicatePath(String),
 }

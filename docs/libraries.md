@@ -26,9 +26,11 @@ These choices are frozen for the current object format and planned storage and t
 - Server API: `tonic` and `prost` over HTTP/2, with an HTTP/JSON gateway beside the same schema
 - `quinn` is not the v1 API transport
 
-## Other planned crates
+## Other crates
 
 - Diff: `imara-diff`
+- Ignore rules: `ignore`
+- CLI: `clap`
 - Git import: `gix`
 - Property tests: `proptest`
 - Fuzzing: `cargo-fuzz`

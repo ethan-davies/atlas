@@ -13,6 +13,12 @@ Byte strings carry identifiers, salts, nonces, signatures, and ciphertext. Integ
 
 Principal ID is `BLAKE3("atlas/principal/v1" || ed25519_public_key)`.
 
+Blob ID is `BLAKE3("atlas/blob/v1" || bytes)`.
+
+Tree ID is `BLAKE3("atlas/tree/v1" || canonical(sorted TreeEntry list))`.
+
+An empty policy ref is `BLAKE3("atlas/policy/v1" || empty)`.
+
 ## Hashing
 
 `hash(domain, data) = BLAKE3(domain || data)`
@@ -28,6 +34,10 @@ Commit ID:
 `BLAKE3("atlas/commit/v1" || canonical(Commit without signature))`
 
 Commit layers are sorted by scope ID.
+
+## Paths
+
+Repository paths use `/`, are relative, and reject empty, `.`, `..`, `.atlas`, and `.git` components.
 
 ## Common keys
 
