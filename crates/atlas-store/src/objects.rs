@@ -3,8 +3,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use atlas_core::{
-    BlobId, Commit, CommitId, Commitment, LayerPlain, TreeEntry, blob_id, commit_id, decode_tree,
-    encode_tree, layer_commitment, tree_id,
+    BlobId, Commit, CommitId, Commitment, LayerSealed, TreeEntry, commit_id, decode_tree,
+    encode_tree, tree_id,
 };
 
 use crate::error::Error;
@@ -23,40 +23,30 @@ impl ObjectStore {
         Ok(Self { root })
     }
 
-    pub fn put_blob(&self, bytes: &[u8]) -> Result<BlobId, Error> {
-        let id = blob_id(bytes);
-        self.write_if_absent("blobs", &id.to_string(), bytes)?;
-        Ok(id)
+    pub fn put_blob(&self, id: BlobId, bytes: &[u8]) -> Result<(), Error> {
+        self.write_if_absent("blobs", &id.to_string(), bytes)
     }
 
     pub fn get_blob(&self, id: BlobId) -> Result<Vec<u8>, Error> {
-        let bytes = self.read("blobs", &id.to_string())?;
-        if blob_id(&bytes) != id {
-            return Err(Error::Corrupt {
-                kind: "blob",
-                id: id.to_string(),
-            });
-        }
-        Ok(bytes)
+        self.read("blobs", &id.to_string())
     }
 
-    pub fn put_layer(&self, layer: &LayerPlain) -> Result<Commitment, Error> {
-        let id = layer_commitment(layer)?;
+    pub fn put_layer(&self, commitment: Commitment, layer: &LayerSealed) -> Result<(), Error> {
         let bytes = layer.encode()?;
-        self.write_if_absent("layers", &id.to_string(), &bytes)?;
-        Ok(id)
+        self.write_if_absent("layers", &commitment.to_string(), &bytes)
     }
 
-    pub fn get_layer(&self, id: Commitment) -> Result<LayerPlain, Error> {
+    pub fn get_layer(&self, id: Commitment) -> Result<LayerSealed, Error> {
         let bytes = self.read("layers", &id.to_string())?;
-        let layer = LayerPlain::decode(&bytes)?;
-        if layer_commitment(&layer)? != id {
-            return Err(Error::Corrupt {
-                kind: "layer",
-                id: id.to_string(),
-            });
-        }
-        Ok(layer)
+        LayerSealed::decode(&bytes).map_err(|err| Error::Corrupt {
+            kind: "layer",
+            id: format!("{id}: {err}"),
+        })
+    }
+
+    pub fn has_layer(&self, id: Commitment) -> Result<bool, Error> {
+        let path = self.object_path("layers", &id.to_string())?;
+        Ok(path.exists())
     }
 
     pub fn put_commit(&self, commit: &Commit) -> Result<CommitId, Error> {

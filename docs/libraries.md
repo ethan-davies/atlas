@@ -30,6 +30,7 @@ These choices are frozen for the current object format and planned storage and t
 
 - Diff: `imara-diff`
 - Ignore rules: `ignore`
+- Policy globs: `globset`
 - CLI: `clap`
 - Git import: `gix`
 - Property tests: `proptest`

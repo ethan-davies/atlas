@@ -50,8 +50,20 @@ pub fn commit_id(commit: &Commit) -> Result<CommitId, Error> {
     Ok(CommitId::from_bytes(hash(DOMAIN_COMMIT, &body).0))
 }
 
-pub fn blob_id(bytes: &[u8]) -> BlobId {
-    BlobId::from_bytes(hash(DOMAIN_BLOB, bytes).0)
+pub fn blob_id(blob_key: &[u8; 32], bytes: &[u8]) -> BlobId {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(DOMAIN_BLOB.as_bytes());
+    hasher.update(blob_key);
+    hasher.update(bytes);
+    BlobId::from_bytes(*hasher.finalize().as_bytes())
+}
+
+pub fn policy_ref(bytes: &[u8]) -> Commitment {
+    Commitment::from_bytes(hash(DOMAIN_POLICY, bytes).0)
+}
+
+pub fn derive_key(context: &str, material: &[u8]) -> [u8; 32] {
+    blake3::derive_key(context, material)
 }
 
 pub fn encode_tree(entries: &[TreeEntry]) -> Result<Vec<u8>, Error> {

@@ -22,6 +22,8 @@ enum Command {
     Commit {
         #[arg(short, long)]
         message: String,
+        #[arg(long)]
+        scope: Option<String>,
     },
     Branch {
         name: Option<String>,
@@ -34,12 +36,66 @@ enum Command {
         #[command(subcommand)]
         command: OpCommand,
     },
+    Verify {
+        #[arg(long)]
+        deep: bool,
+    },
+    Scope {
+        #[command(subcommand)]
+        command: ScopeCommand,
+    },
+    Policy {
+        #[command(subcommand)]
+        command: PolicyCommand,
+    },
+    Principal {
+        #[command(subcommand)]
+        command: PrincipalCommand,
+    },
+    View {
+        #[arg(long = "as")]
+        principal: String,
+        #[command(subcommand)]
+        command: ViewCommand,
+    },
 }
 
 #[derive(Subcommand)]
 enum OpCommand {
     Log,
     Restore { id: i64 },
+}
+
+#[derive(Subcommand)]
+enum ScopeCommand {
+    List,
+    Create {
+        label: String,
+    },
+    Grant {
+        scope: String,
+        #[arg(long)]
+        principal: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum PolicyCommand {
+    Check,
+    Explain { path: String },
+}
+
+#[derive(Subcommand)]
+enum PrincipalCommand {
+    Add,
+    List,
+}
+
+#[derive(Subcommand)]
+enum ViewCommand {
+    Status,
+    Log,
+    Diff { commit: Option<String> },
 }
 
 fn main() -> ExitCode {
@@ -61,54 +117,14 @@ fn run() -> Result<(), String> {
             println!("initialized empty atlas repository");
             Ok(())
         }
-        Command::Status => {
+        Command::Status => print_status(&mut open_repo()?),
+        Command::Log => print_log(&mut open_repo()?),
+        Command::Diff { commit } => print_diff(&mut open_repo()?, commit.as_deref()),
+        Command::Commit { message, scope } => {
             let mut repo = open_repo()?;
-            let status = repo.status().map_err(|err| err.to_string())?;
-            println!("On branch {}", status.branch);
-            match status.head {
-                Some(id) => println!("HEAD {id}"),
-                None => println!("No commits yet"),
-            }
-            if status.changes.is_empty() {
-                println!("nothing to commit, working tree clean");
-            } else {
-                for change in status.changes {
-                    let kind = match change.kind {
-                        ChangeKind::Added => "added",
-                        ChangeKind::Deleted => "deleted",
-                        ChangeKind::Modified => "modified",
-                    };
-                    println!("{kind}: {}", change.path);
-                }
-            }
-            Ok(())
-        }
-        Command::Log => {
-            let mut repo = open_repo()?;
-            let entries = repo.log().map_err(|err| err.to_string())?;
-            if entries.is_empty() {
-                println!("no commits yet");
-            }
-            for entry in entries {
-                println!("commit {}", entry.id);
-                println!("Date: {}", entry.time);
-                println!();
-                println!("    {}", entry.message);
-                println!();
-            }
-            Ok(())
-        }
-        Command::Diff { commit } => {
-            let mut repo = open_repo()?;
-            let diff = repo
-                .diff(commit.as_deref())
+            let id = repo
+                .commit_with_scope(&message, scope.as_deref())
                 .map_err(|err| err.to_string())?;
-            print!("{diff}");
-            Ok(())
-        }
-        Command::Commit { message } => {
-            let mut repo = open_repo()?;
-            let id = repo.commit(&message).map_err(|err| err.to_string())?;
             println!("committed {id}");
             Ok(())
         }
@@ -157,7 +173,125 @@ fn run() -> Result<(), String> {
                 }
             }
         }
+        Command::Verify { deep } => {
+            let repo = open_repo()?;
+            let report = repo.verify(deep).map_err(|err| err.to_string())?;
+            println!(
+                "verified {} commits, opened {} layers",
+                report.commits, report.layers_opened
+            );
+            Ok(())
+        }
+        Command::Scope { command } => {
+            let mut repo = open_repo()?;
+            match command {
+                ScopeCommand::List => {
+                    for scope in repo.scopes().map_err(|err| err.to_string())? {
+                        println!("{} {}", scope.label, scope.id);
+                    }
+                    Ok(())
+                }
+                ScopeCommand::Create { label } => {
+                    let id = repo.create_scope(&label).map_err(|err| err.to_string())?;
+                    println!("created scope {label} {id}");
+                    Ok(())
+                }
+                ScopeCommand::Grant { scope, principal } => {
+                    repo.grant_scope(&scope, &principal)
+                        .map_err(|err| err.to_string())?;
+                    println!("granted {scope} to {principal}");
+                    Ok(())
+                }
+            }
+        }
+        Command::Policy { command } => {
+            let repo = open_repo()?;
+            match command {
+                PolicyCommand::Check => {
+                    repo.policy_check().map_err(|err| err.to_string())?;
+                    println!("policy ok");
+                    Ok(())
+                }
+                PolicyCommand::Explain { path } => {
+                    println!(
+                        "{}",
+                        repo.policy_explain(&path).map_err(|err| err.to_string())?
+                    );
+                    Ok(())
+                }
+            }
+        }
+        Command::Principal { command } => {
+            let mut repo = open_repo()?;
+            match command {
+                PrincipalCommand::Add => {
+                    let id = repo.add_principal().map_err(|err| err.to_string())?;
+                    println!("{id}");
+                    Ok(())
+                }
+                PrincipalCommand::List => {
+                    for principal in repo.principals().map_err(|err| err.to_string())? {
+                        let marker = if principal.active { "*" } else { " " };
+                        println!("{marker} {}", principal.id);
+                    }
+                    Ok(())
+                }
+            }
+        }
+        Command::View { principal, command } => {
+            let mut repo = open_repo()?;
+            repo.use_principal(&principal)
+                .map_err(|err| err.to_string())?;
+            match command {
+                ViewCommand::Status => print_status(&mut repo),
+                ViewCommand::Log => print_log(&mut repo),
+                ViewCommand::Diff { commit } => print_diff(&mut repo, commit.as_deref()),
+            }
+        }
     }
+}
+
+fn print_status(repo: &mut Repository) -> Result<(), String> {
+    let status = repo.status().map_err(|err| err.to_string())?;
+    println!("On branch {}", status.branch);
+    match status.head {
+        Some(id) => println!("HEAD {id}"),
+        None => println!("No commits yet"),
+    }
+    if status.changes.is_empty() {
+        println!("nothing to commit, working tree clean");
+    } else {
+        for change in status.changes {
+            let kind = match change.kind {
+                ChangeKind::Added => "added",
+                ChangeKind::Deleted => "deleted",
+                ChangeKind::Modified => "modified",
+            };
+            println!("{kind}: {}", change.path);
+        }
+    }
+    Ok(())
+}
+
+fn print_log(repo: &mut Repository) -> Result<(), String> {
+    let entries = repo.log().map_err(|err| err.to_string())?;
+    if entries.is_empty() {
+        println!("no commits yet");
+    }
+    for entry in entries {
+        println!("commit {}", entry.id);
+        println!("Date: {}", entry.time);
+        println!();
+        println!("    {}", entry.message);
+        println!();
+    }
+    Ok(())
+}
+
+fn print_diff(repo: &mut Repository, commit: Option<&str>) -> Result<(), String> {
+    let diff = repo.diff(commit).map_err(|err| err.to_string())?;
+    print!("{diff}");
+    Ok(())
 }
 
 fn open_repo() -> Result<Repository, String> {

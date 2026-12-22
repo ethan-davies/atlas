@@ -2,10 +2,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use atlas_core::{Op, TreeEntry, validate_path};
-use atlas_store::ObjectStore;
-
 use crate::error::Error;
+use atlas_core::{Op, TreeEntry, validate_path};
 
 pub fn tree_map(entries: &[TreeEntry]) -> BTreeMap<String, TreeEntry> {
     entries
@@ -101,9 +99,9 @@ pub fn apply_ops(base: &[TreeEntry], ops: &[Op]) -> Result<Vec<TreeEntry>, Error
 
 pub fn materialize(
     root: &Path,
-    store: &ObjectStore,
     current: &[TreeEntry],
     target: &[TreeEntry],
+    mut blob_bytes: impl FnMut(&TreeEntry) -> Result<Vec<u8>, Error>,
 ) -> Result<(), Error> {
     let current_map = tree_map(current);
     let target_map = tree_map(target);
@@ -129,7 +127,7 @@ pub fn materialize(
                 entry.path
             )));
         }
-        let bytes = store.get_blob(entry.blob_refs[0])?;
+        let bytes = blob_bytes(entry)?;
         if fs_path.is_dir() {
             fs::remove_dir_all(&fs_path)?;
         }

@@ -1,0 +1,86 @@
+use std::collections::BTreeSet;
+
+use atlas_core::{CommitId, ScopeId};
+use atlas_store::{Index, ObjectStore};
+
+use crate::error::Error;
+use crate::seal::{ScopeKeys, get_blob, open_layer};
+use crate::view::load_commit;
+
+pub struct VerifyReport {
+    pub commits: usize,
+    pub layers_opened: usize,
+}
+
+pub fn verify_repository(
+    store: &ObjectStore,
+    index: &Index,
+    access: &atlas_accesslog::AccessState,
+    keys: &std::collections::BTreeMap<ScopeId, ScopeKeys>,
+    deep: bool,
+) -> Result<VerifyReport, Error> {
+    let mut seen = BTreeSet::new();
+    let mut stack = Vec::new();
+    for (_, target) in index.list_refs()? {
+        if let Some(id) = target {
+            stack.push(id);
+        }
+    }
+    if let Some(pending) = index.get_meta("pending_commit")? {
+        stack.push(parse_commit_id(&pending)?);
+    }
+
+    let mut commits = 0;
+    let mut layers_opened = 0;
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let commit = load_commit(store, access, id)?;
+        commits += 1;
+        for parent in &commit.parents {
+            stack.push(*parent);
+        }
+        for layer_ref in &commit.layers {
+            if !store.has_layer(layer_ref.commitment)? {
+                return Err(Error::Verify(format!(
+                    "missing sealed layer {}",
+                    layer_ref.commitment
+                )));
+            }
+            let Some(scope_keys) = keys.get(&layer_ref.scope_id) else {
+                continue;
+            };
+            let layer = open_layer(store, scope_keys, layer_ref.commitment).map_err(|_| {
+                Error::Verify(format!(
+                    "forged or unreadable commitment {}",
+                    layer_ref.commitment
+                ))
+            })?;
+            layers_opened += 1;
+            if deep {
+                for op in &layer.ops {
+                    if let atlas_core::Op::Put {
+                        blob_refs, path, ..
+                    } = op
+                    {
+                        for blob in blob_refs {
+                            get_blob(store, layer_ref.scope_id, scope_keys, *blob).map_err(
+                                |_| Error::Verify(format!("blob check failed for {path}")),
+                            )?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(VerifyReport {
+        commits,
+        layers_opened,
+    })
+}
+
+fn parse_commit_id(hex: &str) -> Result<CommitId, Error> {
+    let bytes = hex::decode(hex).map_err(|_| Error::Message(format!("invalid commit id {hex}")))?;
+    CommitId::try_from_slice(&bytes).map_err(Error::from)
+}

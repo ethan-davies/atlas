@@ -16,4 +16,10 @@ pub enum Error {
     Seal,
     #[error("opening sealed bytes failed")]
     Open,
+    #[error("key wrapping failed")]
+    Wrap,
+    #[error("key unwrapping failed")]
+    Unwrap,
+    #[error("invalid wrapping key")]
+    InvalidWrappingKey,
 }

@@ -2,14 +2,16 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use atlas_core::{TreeEntry, blob_id, normalize_path};
+use atlas_core::{FileId, TreeEntry, normalize_path};
 use ignore::WalkBuilder;
 
 use crate::error::Error;
 use crate::rand::random_file_id;
 
 pub struct ScannedFile {
-    pub entry: TreeEntry,
+    pub path: String,
+    pub file_id: FileId,
+    pub mode: u32,
     pub bytes: Vec<u8>,
 }
 
@@ -61,22 +63,15 @@ pub fn scan_working_copy(root: &Path, previous: &[TreeEntry]) -> Result<Vec<Scan
             .copied()
             .unwrap_or(random_file_id()?);
         files.push(ScannedFile {
-            entry: TreeEntry {
-                path: repo_path,
-                file_id,
-                blob_refs: vec![blob_id(&bytes)],
-                mode: file_mode(&metadata),
-            },
+            path: repo_path,
+            file_id,
+            mode: file_mode(&metadata),
             bytes,
         });
     }
 
-    files.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
-}
-
-pub fn tree_from_scan(files: &[ScannedFile]) -> Vec<TreeEntry> {
-    files.iter().map(|file| file.entry.clone()).collect()
 }
 
 fn file_mode(metadata: &fs::Metadata) -> u32 {

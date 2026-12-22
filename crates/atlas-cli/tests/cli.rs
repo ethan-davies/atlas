@@ -64,4 +64,11 @@ fn everyday_workflow() {
     let log_text = String::from_utf8_lossy(&log.stdout);
     assert!(log_text.contains("initial"));
     assert!(!log_text.contains("change readme"));
+
+    let verify = atlas(root, &["verify", "--deep"]);
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
 }

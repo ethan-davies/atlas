@@ -8,8 +8,14 @@ pub enum Error {
     Store(#[from] atlas_store::Error),
     #[error(transparent)]
     Crypto(#[from] atlas_crypto::Error),
+    #[error(transparent)]
+    Policy(#[from] atlas_policy::Error),
+    #[error(transparent)]
+    AccessLog(#[from] atlas_accesslog::Error),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("config error: {0}")]
     Config(String),
     #[error("not an atlas repository")]
@@ -38,4 +44,12 @@ pub enum Error {
     NothingToUndo,
     #[error("commit signature verification failed")]
     BadSignature,
+    #[error("layer commitment mismatch")]
+    BadCommitment,
+    #[error("principal {0} is not in the local keyring")]
+    MissingPrincipalKey(String),
+    #[error("scope {0} is not readable")]
+    ScopeUnreadable(String),
+    #[error("verification failed: {0}")]
+    Verify(String),
 }

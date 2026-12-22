@@ -8,8 +8,8 @@ pub mod path;
 pub use encoding::{decode, encode};
 pub use error::Error;
 pub use hash::{
-    Hash, blob_id, commit_id, decode_tree, empty_policy_ref, encode_tree, hash, layer_commitment,
-    principal_id, tree_id,
+    Hash, blob_id, commit_id, decode_tree, derive_key, empty_policy_ref, encode_tree, hash,
+    layer_commitment, policy_ref, principal_id, tree_id,
 };
 pub use id::{BlobId, ChangeId, CommitId, Commitment, FileId, PrincipalId, ScopeId};
 pub use object::{

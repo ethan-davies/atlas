@@ -1,5 +1,6 @@
 use atlas_crypto::{
-    AeadKey, Error, SigningSecret, generate_nonce, open, seal, sign, verify, verifying_key,
+    AeadKey, Error, SigningSecret, generate_nonce, open, seal, sign, unwrap_key, verify,
+    verifying_key, wrap_aad, wrap_key, wrapping_keys,
 };
 
 #[test]
@@ -34,4 +35,18 @@ fn generated_keys_and_nonces_work() {
     let nonce = generate_nonce().unwrap();
     let ciphertext = seal(&aead, &nonce, b"payload").unwrap();
     assert_eq!(open(&aead, &nonce, &ciphertext).unwrap(), b"payload");
+}
+
+#[test]
+fn wrap_and_unwrap_scope_key() {
+    let secret = SigningSecret::from_bytes([4u8; 32]);
+    let (wrapping_secret, wrapping_public) = wrapping_keys(&secret).unwrap();
+    let scope_key = [9u8; 32];
+    let aad = wrap_aad(&[1u8; 16], 1, b"recipient");
+    let wrapped = wrap_key(&wrapping_public, &scope_key, &aad).unwrap();
+    assert_eq!(
+        unwrap_key(&wrapping_secret, &wrapped, &aad).unwrap(),
+        scope_key
+    );
+    assert!(unwrap_key(&wrapping_secret, &wrapped, b"other").is_err());
 }

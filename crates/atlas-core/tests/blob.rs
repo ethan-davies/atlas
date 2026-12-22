@@ -1,18 +1,19 @@
 use atlas_core::{FileId, TreeEntry};
-use atlas_core::{blob_id, empty_policy_ref, hash, tree_id, validate_path};
+use atlas_core::{blob_id, empty_policy_ref, policy_ref, tree_id, validate_path};
 use atlas_testkit::sample_tree_entry;
 
 #[test]
-fn blob_id_uses_domain_prefix() {
+fn blob_id_depends_on_scope_key() {
     let bytes = b"hello";
-    let expected = hash("atlas/blob/v1", bytes);
-    assert_eq!(blob_id(bytes).as_bytes(), expected.as_bytes());
+    let key = [7u8; 32];
+    assert_eq!(blob_id(&key, bytes), blob_id(&key, bytes));
+    assert_ne!(blob_id(&key, bytes), blob_id(&[8u8; 32], bytes));
+    assert_ne!(blob_id(&key, bytes), blob_id(&key, b"other"));
 }
 
 #[test]
 fn empty_policy_ref_is_stable() {
-    let expected = hash("atlas/policy/v1", &[]);
-    assert_eq!(empty_policy_ref().as_bytes(), expected.as_bytes());
+    assert_eq!(empty_policy_ref(), policy_ref(&[]));
 }
 
 #[test]

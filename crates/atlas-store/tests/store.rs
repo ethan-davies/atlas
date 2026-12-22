@@ -1,23 +1,15 @@
-use atlas_core::{Commit, LayerPlain, blob_id, layer_commitment};
+use atlas_core::{Commit, LayerPlain, LayerSealed, blob_id, layer_commitment};
 use atlas_store::{Index, ObjectStore};
-use atlas_testkit::{sample_commit, sample_layer};
+use atlas_testkit::{sample_commit, sample_layer, sample_sealed};
 use tempfile::tempdir;
 
 #[test]
-fn blob_round_trip_and_corruption_fails() {
+fn blob_round_trip() {
     let dir = tempdir().unwrap();
     let store = ObjectStore::open(dir.path()).unwrap();
-    let id = store.put_blob(b"hello").unwrap();
-    assert_eq!(id, blob_id(b"hello"));
-    assert_eq!(store.get_blob(id).unwrap(), b"hello");
-
-    let path = dir
-        .path()
-        .join("store/blobs")
-        .join(&id.to_string()[..2])
-        .join(&id.to_string()[2..]);
-    std::fs::write(path, b"tampered").unwrap();
-    assert!(store.get_blob(id).is_err());
+    let id = blob_id(&[1u8; 32], b"hello");
+    store.put_blob(id, b"sealed-hello").unwrap();
+    assert_eq!(store.get_blob(id).unwrap(), b"sealed-hello");
 }
 
 #[test]
@@ -25,9 +17,10 @@ fn layer_and_commit_round_trip() {
     let dir = tempdir().unwrap();
     let store = ObjectStore::open(dir.path()).unwrap();
     let layer = sample_layer();
-    let commitment = store.put_layer(&layer).unwrap();
-    assert_eq!(commitment, layer_commitment(&layer).unwrap());
-    assert_eq!(store.get_layer(commitment).unwrap(), layer);
+    let commitment = layer_commitment(&layer).unwrap();
+    let sealed = sample_sealed();
+    store.put_layer(commitment, &sealed).unwrap();
+    assert_eq!(store.get_layer(commitment).unwrap(), sealed);
 
     let commit = sample_commit(commitment);
     let id = store.put_commit(&commit).unwrap();
@@ -44,7 +37,7 @@ fn tree_round_trip() {
 }
 
 #[test]
-fn index_refs_and_oplog() {
+fn index_refs_oplog_and_view_cache() {
     let dir = tempdir().unwrap();
     let index = Index::open(&dir.path().join("index.sqlite")).unwrap();
     index.set_meta("head_branch", "main").unwrap();
@@ -60,13 +53,20 @@ fn index_refs_and_oplog() {
     index.set_ref("main", None).unwrap();
     index.restore_state(&state).unwrap();
     assert_eq!(index.snapshot_state().unwrap(), state);
+
+    index
+        .put_view_cache("aa", "bb", b"tree", "{\"a\":\"b\"}")
+        .unwrap();
+    let cached = index.get_view_cache("aa", "bb").unwrap().unwrap();
+    assert_eq!(cached.0, b"tree");
 }
 
 #[test]
 fn missing_objects_fail_closed() {
     let dir = tempdir().unwrap();
     let store = ObjectStore::open(dir.path()).unwrap();
-    assert!(store.get_blob(blob_id(b"missing")).is_err());
+    assert!(store.get_blob(blob_id(&[1u8; 32], b"missing")).is_err());
     let _: LayerPlain = sample_layer();
+    let _: LayerSealed = sample_sealed();
     let _: Commit = sample_commit(layer_commitment(&sample_layer()).unwrap());
 }

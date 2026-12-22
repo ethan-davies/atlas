@@ -13,7 +13,7 @@ Byte strings carry identifiers, salts, nonces, signatures, and ciphertext. Integ
 
 Principal ID is `BLAKE3("atlas/principal/v1" || ed25519_public_key)`.
 
-Blob ID is `BLAKE3("atlas/blob/v1" || bytes)`.
+Blob ID is `BLAKE3("atlas/blob/v1" || blob_key || bytes)`, where `blob_key` is derived from the scope epoch key.
 
 Tree ID is `BLAKE3("atlas/tree/v1" || canonical(sorted TreeEntry list))`.
 
@@ -114,5 +114,21 @@ Envelope keys: `0` recipient kind (0 principal, 1 group), `1` recipient ID, `2` 
 | 5 | flags bitfield |
 
 Flag bits: 1 fast-forward only, 2 require review, 4 protected, 8 immutable.
+
+## Access log
+
+The local access log is a sequence of frames: a 4-byte big-endian length followed by a canonical CBOR entry. Each entry is a map:
+
+| Key | Field |
+| --- | --- |
+| 0 | version |
+| 1 | seq |
+| 2 | prev hash (32 bytes) |
+| 3 | time (Unix seconds) |
+| 4 | author |
+| 5 | body |
+| 6 | signature (64 bytes) |
+
+Entry hash is `BLAKE3("atlas/access-entry/v1" || canonical(entry without signature))`. The signature is Ed25519 over that hash. `prev` of seq 0 is 32 zero bytes.
 
 Golden vectors live in `crates/atlas-core/testdata/vectors/`.

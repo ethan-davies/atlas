@@ -13,6 +13,8 @@ pub struct RepoState {
     pub refs: BTreeMap<String, Option<String>>,
     pub pending_commit: Option<String>,
     pub wc_tree: Option<String>,
+    pub wc_scopes: Option<String>,
+    pub principal_id: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +52,13 @@ impl Index {
             CREATE TABLE IF NOT EXISTS oplog_cursor (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 current_op INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS view_cache (
+                principal TEXT NOT NULL,
+                commit_id TEXT NOT NULL,
+                tree BLOB NOT NULL,
+                scopes TEXT NOT NULL,
+                PRIMARY KEY (principal, commit_id)
             );
             ",
         )?;
@@ -224,12 +233,45 @@ impl Index {
         Ok(())
     }
 
+    pub fn put_view_cache(
+        &self,
+        principal: &str,
+        commit_id: &str,
+        tree: &[u8],
+        scopes: &str,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO view_cache(principal, commit_id, tree, scopes) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(principal, commit_id) DO UPDATE SET tree = excluded.tree, scopes = excluded.scopes",
+            params![principal, commit_id, tree, scopes],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_view_cache(
+        &self,
+        principal: &str,
+        commit_id: &str,
+    ) -> Result<Option<(Vec<u8>, String)>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT tree, scopes FROM view_cache WHERE principal = ?1 AND commit_id = ?2",
+                params![principal, commit_id],
+                |row| Ok((row.get::<_, Vec<u8>>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?;
+        Ok(row)
+    }
+
     pub fn snapshot_state(&self) -> Result<RepoState, Error> {
         let head_branch = self
             .get_meta("head_branch")?
             .ok_or_else(|| Error::Index("missing head_branch".into()))?;
         let pending_commit = self.get_meta("pending_commit")?;
         let wc_tree = self.get_meta("wc_tree")?;
+        let wc_scopes = self.get_meta("wc_scopes")?;
+        let principal_id = self.get_meta("principal_id")?;
         let mut refs = BTreeMap::new();
         for (name, target) in self.list_refs()? {
             refs.insert(name, target.map(|id| id.to_string()));
@@ -239,6 +281,8 @@ impl Index {
             refs,
             pending_commit,
             wc_tree,
+            wc_scopes,
+            principal_id,
         })
     }
 
@@ -256,6 +300,20 @@ impl Index {
             None => {
                 self.conn
                     .execute("DELETE FROM meta WHERE key = 'wc_tree'", [])?;
+            }
+        }
+        match &state.wc_scopes {
+            Some(value) => self.set_meta("wc_scopes", value)?,
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'wc_scopes'", [])?;
+            }
+        }
+        match &state.principal_id {
+            Some(value) => self.set_meta("principal_id", value)?,
+            None => {
+                self.conn
+                    .execute("DELETE FROM meta WHERE key = 'principal_id'", [])?;
             }
         }
         let mut refs = BTreeMap::new();
