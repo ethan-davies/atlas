@@ -13,6 +13,7 @@ This repository contains the object format, a local repository, dumb-storage rem
 - `crates/atlas-store` — loose object store and SQLite index
 - `crates/atlas-diff` — tree diffs, text diffs, and three-way merge
 - `crates/atlas-remote` — folder, SSH, and object-store remotes
+- `crates/atlas-git` — Git import and deterministic view export
 - `crates/atlas-repo` — working copy, scopes, views, commits, merge, rebase, blame, publish, secrets, remotes, and operation log
 - `crates/atlas-cli` — `atlas` command-line front end
 - `crates/atlas-testkit` — fixtures and vector loading
@@ -49,6 +50,8 @@ cargo run -p atlas-cli -- verify --deep
 cargo run -p atlas-cli -- scope publish embargo-CVE --cut full
 cargo run -p atlas-cli -- secrets set prod/db_url postgres://local
 cargo run -p atlas-cli -- run --secrets prod -- printenv DB_URL
+cargo run -p atlas-cli -- git import ../some-git-repo
+cargo run -p atlas-cli -- git export --view public ../exported-git
 ```
 
 ## Test

@@ -29,7 +29,8 @@ pub use bisect::BisectStatus;
 pub use blame::BlameLine;
 pub use error::Error;
 pub use repo::{
-    BranchInfo, GroupInfo, LogEntry, OpInfo, PrincipalInfo, RemoteInfo, Repository, ScopeInfo,
+    BranchInfo, ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit,
+    GroupInfo, ImportMapping, LogEntry, OpInfo, PrincipalInfo, RemoteInfo, Repository, ScopeInfo,
     Status,
 };
 pub use verify::VerifyReport;

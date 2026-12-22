@@ -1,4 +1,5 @@
 mod admin;
+mod git;
 mod groups;
 mod history_ops;
 mod lifecycle;
@@ -27,6 +28,10 @@ use crate::seal::ScopeKeys;
 pub(crate) const ATLAS_DIR: &str = ".atlas";
 const DEFAULT_BRANCH: &str = "main";
 pub(crate) const POLICY_FILE: &str = "policy.toml";
+
+pub use git::{
+    ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit, ImportMapping,
+};
 
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -300,11 +305,14 @@ impl Repository {
 
 pub(crate) fn validate_branch_name(name: &str) -> Result<(), Error> {
     if name.is_empty()
-        || name.contains('/')
         || name.contains('\\')
         || name.contains(' ')
-        || name == "."
-        || name == ".."
+        || name.starts_with('/')
+        || name.ends_with('/')
+        || name.contains("//")
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
     {
         return Err(Error::Message(format!("invalid branch name {name}")));
     }

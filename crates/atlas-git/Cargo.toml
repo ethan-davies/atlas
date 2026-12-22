@@ -1,0 +1,22 @@
+[package]
+name = "atlas-git"
+description = "Git import and deterministic view export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-repo.workspace = true
+flate2.workspace = true
+gix.workspace = true
+hex.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

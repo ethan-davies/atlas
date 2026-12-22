@@ -51,27 +51,50 @@ pub fn view_at(
     principal: PrincipalId,
     id: CommitId,
 ) -> Result<ViewTree, Error> {
-    if let Some((tree, scopes, conflicts)) =
-        index.get_view_cache(&principal.to_string(), &id.to_string())?
-    {
-        let (conflicts, conflict_seals) = decode_conflicts(&conflicts)?;
-        return Ok(ViewTree {
-            entries: decode_tree(&tree)?,
-            scopes: decode_scopes(&scopes)?,
-            conflicts,
-            conflict_seals,
-        });
+    if let Some(view) = cached_view(index, principal, id)? {
+        return Ok(view);
     }
-    let commit = load_commit(store, access, id)?;
-    let mut view = match commit.parents.first().copied() {
-        Some(parent) => view_at(store, index, access, keys, principal, parent)?,
-        None => ViewTree::default(),
-    };
-    let opened = open_commit_layers(store, access, keys, &commit)?;
-    apply_opened_layers(&mut view, &opened)?;
-    apply_history_cuts(store, access, keys, principal, id, &mut view)?;
-    cache_view(index, principal, id, &view)?;
+    let mut missing = Vec::new();
+    let mut current = Some(id);
+    let mut view = ViewTree::default();
+    while let Some(commit_id) = current {
+        if let Some(cached) = cached_view(index, principal, commit_id)? {
+            view = cached;
+            break;
+        }
+        missing.push(commit_id);
+        current = load_commit(store, access, commit_id)?
+            .parents
+            .first()
+            .copied();
+    }
+    for commit_id in missing.into_iter().rev() {
+        let commit = load_commit(store, access, commit_id)?;
+        let opened = open_commit_layers(store, access, keys, &commit)?;
+        apply_opened_layers(&mut view, &opened)?;
+        apply_history_cuts(store, access, keys, principal, commit_id, &mut view)?;
+        cache_view(index, principal, commit_id, &view)?;
+    }
     Ok(view)
+}
+
+fn cached_view(
+    index: &Index,
+    principal: PrincipalId,
+    id: CommitId,
+) -> Result<Option<ViewTree>, Error> {
+    let Some((tree, scopes, conflicts)) =
+        index.get_view_cache(&principal.to_string(), &id.to_string())?
+    else {
+        return Ok(None);
+    };
+    let (conflicts, conflict_seals) = decode_conflicts(&conflicts)?;
+    Ok(Some(ViewTree {
+        entries: decode_tree(&tree)?,
+        scopes: decode_scopes(&scopes)?,
+        conflicts,
+        conflict_seals,
+    }))
 }
 
 pub fn commit_visible(

@@ -90,6 +90,26 @@ pub fn wrap_scope_key(
     Ok(wrap_key(wrapping, epoch_key, &aad)?)
 }
 
+pub fn published_scope_keys(state: &AccessState) -> BTreeMap<ScopeId, ScopeKeys> {
+    let mut keys = BTreeMap::new();
+    for scope in state.scopes.values() {
+        if scope.deleted {
+            continue;
+        }
+        let mut scope_keys: Option<ScopeKeys> = None;
+        for (epoch, published) in &scope.published_keys {
+            match &mut scope_keys {
+                Some(existing) => existing.insert_epoch(*epoch, *published),
+                None => scope_keys = Some(ScopeKeys::from_epoch_key(*epoch, *published)),
+            }
+        }
+        if let Some(scope_keys) = scope_keys {
+            keys.insert(scope.id, scope_keys);
+        }
+    }
+    keys
+}
+
 pub fn unwrap_scope_keys(
     state: &AccessState,
     principal: PrincipalId,

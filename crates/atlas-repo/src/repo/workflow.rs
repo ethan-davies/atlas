@@ -99,6 +99,8 @@ impl Repository {
             next_view: &next,
             message: message.to_string(),
             reuse: None,
+            time: None,
+            allow_empty: false,
         })?;
         self.index.delete_meta("detached_head")?;
         let branch = self.head_branch()?;

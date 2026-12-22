@@ -129,6 +129,8 @@ pub struct CommitInput<'a> {
     pub next_view: &'a ViewTree,
     pub message: String,
     pub reuse: Option<&'a BTreeMap<ScopeId, LayerRef>>,
+    pub time: Option<i64>,
+    pub allow_empty: bool,
 }
 
 pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
@@ -145,6 +147,8 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         next_view,
         message,
         reuse,
+        time,
+        allow_empty,
     } = input;
     let writers = writers_at(store, access, keys, parents.first().copied())?;
     let paths: BTreeSet<_> = parent_view
@@ -238,7 +242,7 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         });
     }
     layers.sort_by_key(|layer| layer.scope_id);
-    if layers.is_empty() {
+    if layers.is_empty() && !allow_empty {
         return Err(Error::NothingToCommit);
     }
 
@@ -249,7 +253,7 @@ pub fn build_commit(input: CommitInput<'_>) -> Result<CommitId, Error> {
         layers,
         policy_ref: atlas_core::policy_ref(&policy.source),
         author,
-        time: unix_time(),
+        time: time.unwrap_or_else(unix_time),
         message,
         provenance: None,
         signature: None,

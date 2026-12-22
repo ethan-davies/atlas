@@ -79,6 +79,18 @@ impl Index {
                 write_principals TEXT NOT NULL,
                 flags INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS git_import (
+                git_sha TEXT PRIMARY KEY,
+                commit_id TEXT NOT NULL UNIQUE,
+                tree_sha TEXT NOT NULL,
+                commit_bytes BLOB NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS git_export (
+                view_key TEXT NOT NULL,
+                commit_id TEXT NOT NULL,
+                git_sha TEXT NOT NULL,
+                PRIMARY KEY (view_key, commit_id)
+            );
             ",
         )?;
         let index = Self { conn };
@@ -386,6 +398,123 @@ impl Index {
             )
             .optional()?;
         Ok(row)
+    }
+
+    pub fn put_git_import(
+        &self,
+        git_sha: &str,
+        commit_id: &str,
+        tree_sha: &str,
+        commit_bytes: &[u8],
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO git_import(git_sha, commit_id, tree_sha, commit_bytes)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(git_sha) DO UPDATE SET commit_id = excluded.commit_id,
+               tree_sha = excluded.tree_sha, commit_bytes = excluded.commit_bytes",
+            params![git_sha, commit_id, tree_sha, commit_bytes],
+        )?;
+        Ok(())
+    }
+
+    pub fn git_commit_for_sha(&self, git_sha: &str) -> Result<Option<CommitId>, Error> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT commit_id FROM git_import WHERE git_sha = ?1",
+                params![git_sha],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match value {
+            Some(hex) => Ok(Some(parse_commit_id(&hex)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn git_import_for_commit(
+        &self,
+        commit_id: &str,
+    ) -> Result<Option<(String, String, Vec<u8>)>, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT git_sha, tree_sha, commit_bytes FROM git_import WHERE commit_id = ?1",
+                params![commit_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Vec<u8>>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    pub fn git_sha_for_commit(&self, commit_id: &str) -> Result<Option<String>, Error> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT git_sha FROM git_import WHERE commit_id = ?1",
+                params![commit_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value)
+    }
+
+    pub fn has_git_import(&self) -> Result<bool, Error> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM git_import", [], |row| row.get(0))?;
+        Ok(count > 0)
+    }
+
+    pub fn put_git_export(
+        &self,
+        view_key: &str,
+        commit_id: &str,
+        git_sha: &str,
+    ) -> Result<(), Error> {
+        self.conn.execute(
+            "INSERT INTO git_export(view_key, commit_id, git_sha) VALUES (?1, ?2, ?3)
+             ON CONFLICT(view_key, commit_id) DO UPDATE SET git_sha = excluded.git_sha",
+            params![view_key, commit_id, git_sha],
+        )?;
+        Ok(())
+    }
+
+    pub fn git_export_sha(&self, view_key: &str, commit_id: &str) -> Result<Option<String>, Error> {
+        let value = self
+            .conn
+            .query_row(
+                "SELECT git_sha FROM git_export WHERE view_key = ?1 AND commit_id = ?2",
+                params![view_key, commit_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value)
+    }
+
+    pub fn git_export_commit(
+        &self,
+        view_key: &str,
+        git_sha: &str,
+    ) -> Result<Option<CommitId>, Error> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT commit_id FROM git_export WHERE view_key = ?1 AND git_sha = ?2",
+                params![view_key, git_sha],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match value {
+            Some(hex) => Ok(Some(parse_commit_id(&hex)?)),
+            None => Ok(None),
+        }
     }
 
     pub fn delete_meta(&self, key: &str) -> Result<(), Error> {

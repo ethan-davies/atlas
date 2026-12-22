@@ -177,4 +177,8 @@ A dumb remote stores:
 - `reflogs/<name>`
 - `secrets.sealed` when a secret catalog exists
 
+## Git mapping
+
+The local index stores a bidirectional map of Git SHA and Atlas commit ID for imported history, plus per-view exported Git SHAs so repeated exports keep stable commit identities.
+
 Golden vectors live in `crates/atlas-core/testdata/vectors/`.

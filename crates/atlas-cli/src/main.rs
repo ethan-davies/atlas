@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use atlas_repo::Repository;
 use clap::{Parser, Subcommand};
+use cmd::git::GitCommand;
 use cmd::group::GroupCommand;
 use cmd::principal::PrincipalCommand;
 use cmd::remote::RemoteCommand;
@@ -122,6 +123,10 @@ enum Command {
         principal: String,
         #[command(subcommand)]
         command: ViewCommand,
+    },
+    Git {
+        #[command(subcommand)]
+        command: GitCommand,
     },
 }
 
@@ -384,6 +389,17 @@ fn run() -> Result<(), String> {
                 .map_err(|err| err.to_string())?;
             println!("pushed");
             Ok(())
+        }
+        Command::Git { command } => {
+            let cwd = env::current_dir().map_err(|err| err.to_string())?;
+            let mut repo = match &command {
+                GitCommand::Import { .. } => match Repository::discover(&cwd) {
+                    Ok(root) => Repository::open(&root).map_err(|err| err.to_string())?,
+                    Err(_) => Repository::init(&cwd).map_err(|err| err.to_string())?,
+                },
+                GitCommand::Export { .. } => open_repo()?,
+            };
+            cmd::git::run(&mut repo, command)
         }
         Command::View { principal, command } => {
             let mut repo = open_repo()?;

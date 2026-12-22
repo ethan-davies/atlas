@@ -158,3 +158,61 @@ fn remote_push_clone_and_fetch() {
     );
     assert!(atlas(guest.path(), &["fetch"]).status.success());
 }
+
+#[test]
+fn git_import_and_export() {
+    let git_dir = tempdir().unwrap();
+    let atlas_dir = tempdir().unwrap();
+    let export_dir = tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(git_dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "-b", "main"]);
+    git(&["config", "user.name", "Ada"]);
+    git(&["config", "user.email", "ada@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    write(git_dir.path(), "README.md", "from git\n");
+    git(&["add", "README.md"]);
+    git(&["commit", "-m", "git initial"]);
+
+    let imported = atlas(
+        atlas_dir.path(),
+        &["git", "import", git_dir.path().to_str().unwrap()],
+    );
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let exported = atlas(
+        atlas_dir.path(),
+        &[
+            "git",
+            "export",
+            "--view",
+            "public",
+            export_dir.path().to_str().unwrap(),
+        ],
+    );
+    assert!(
+        exported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&exported.stderr)
+    );
+    let listed = Command::new("git")
+        .current_dir(export_dir.path())
+        .args(["show", "HEAD:README.md"])
+        .output()
+        .unwrap();
+    assert!(listed.status.success());
+    assert_eq!(String::from_utf8_lossy(&listed.stdout), "from git\n");
+}

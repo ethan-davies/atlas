@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_accesslog::AccessState;
@@ -5,7 +6,7 @@ use atlas_core::{Commitment, FileId, Op, PrincipalId, ScopeId};
 use atlas_store::ObjectStore;
 
 use crate::error::Error;
-use crate::history::{ancestors, first_parent_chain};
+use crate::history::ancestors;
 use crate::seal::ScopeKeys;
 use crate::view::load_commit;
 
@@ -69,6 +70,13 @@ pub fn narrower(left: &Audience, right: &Audience) -> Option<std::cmp::Ordering>
     }
 }
 
+type WriterState = (BTreeMap<FileId, Writer>, BTreeMap<String, FileId>);
+
+thread_local! {
+    static WRITER_CACHE: RefCell<BTreeMap<(Vec<ScopeId>, atlas_core::CommitId), WriterState>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
 pub fn writers_at(
     store: &ObjectStore,
     access: &AccessState,
@@ -78,11 +86,32 @@ pub fn writers_at(
     let Some(commit) = commit else {
         return Ok(BTreeMap::new());
     };
-    let mut chain = first_parent_chain(store, access, Some(commit))?;
-    chain.reverse();
+    Ok(writer_state(store, access, keys, commit)?.0)
+}
+
+fn writer_state(
+    store: &ObjectStore,
+    access: &AccessState,
+    keys: &BTreeMap<ScopeId, ScopeKeys>,
+    commit: atlas_core::CommitId,
+) -> Result<WriterState, Error> {
+    let fingerprint: Vec<_> = keys.keys().copied().collect();
+    let mut missing = Vec::new();
+    let mut current = Some(commit);
     let mut writers = BTreeMap::new();
-    let mut paths: BTreeMap<String, FileId> = BTreeMap::new();
-    for id in chain {
+    let mut paths = BTreeMap::new();
+    while let Some(id) = current {
+        if let Some(cached) =
+            WRITER_CACHE.with(|cache| cache.borrow().get(&(fingerprint.clone(), id)).cloned())
+        {
+            writers = cached.0;
+            paths = cached.1;
+            break;
+        }
+        missing.push(id);
+        current = load_commit(store, access, id)?.parents.first().copied();
+    }
+    for id in missing.into_iter().rev() {
         let object = load_commit(store, access, id)?;
         let opened = crate::view::open_commit_layers(store, access, keys, &object)?;
         for rank in 0..4 {
@@ -96,8 +125,12 @@ pub fn writers_at(
                 apply_writer_ops(&mut writers, &mut paths, *scope_id, *commitment, &ops);
             }
         }
+        let state = (writers.clone(), paths.clone());
+        WRITER_CACHE.with(|cache| {
+            cache.borrow_mut().insert((fingerprint.clone(), id), state);
+        });
     }
-    Ok(writers)
+    Ok((writers, paths))
 }
 
 pub fn deps_for_ops(

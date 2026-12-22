@@ -1,3 +1,4 @@
+pub mod git;
 pub mod group;
 pub mod principal;
 pub mod remote;

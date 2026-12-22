@@ -9,6 +9,7 @@ members = [
     "crates/atlas-diff",
     "crates/atlas-remote",
     "crates/atlas-repo",
+    "crates/atlas-git",
     "crates/atlas-cli",
     "crates/atlas-testkit",
 ]
@@ -17,7 +18,7 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 publish = false
 
@@ -26,6 +27,7 @@ atlas-accesslog = { path = "crates/atlas-accesslog" }
 atlas-core = { path = "crates/atlas-core" }
 atlas-crypto = { path = "crates/atlas-crypto" }
 atlas-diff = { path = "crates/atlas-diff" }
+atlas-git = { path = "crates/atlas-git" }
 atlas-policy = { path = "crates/atlas-policy" }
 atlas-remote = { path = "crates/atlas-remote" }
 atlas-repo = { path = "crates/atlas-repo" }
@@ -38,6 +40,8 @@ chacha20poly1305 = "0.10"
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = { version = "3.0.0", features = ["rand_core", "zeroize"] }
 getrandom = "0.3"
+flate2 = "1"
+gix = { version = "0.91", default-features = false, features = ["revision", "sha1", "sha256", "blocking-network-client"] }
 globset = "0.4"
 hex = "0.4"
 hpke = { version = "0.15", default-features = false, features = ["getrandom", "alloc", "x25519", "chacha"] }
@@ -46,6 +50,8 @@ imara-diff = "0.2"
 object_store = { version = "0.12", features = ["aws"] }
 proptest = "1.6"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+sha1 = "0.10"
+sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_bytes = "0.11"
 serde_json = "1"

@@ -43,6 +43,8 @@ impl Repository {
                 next_view: view,
                 message: String::new(),
                 reuse: None,
+                time: None,
+                allow_empty: false,
             })?;
             self.index.set_meta("pending_commit", &id.to_string())?;
         }

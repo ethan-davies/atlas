@@ -127,6 +127,8 @@ impl Repository {
             next_view: &merged.view,
             message: format!("merge {other}"),
             reuse: None,
+            time: None,
+            allow_empty: false,
         })?;
         let current = self.working_view()?;
         self.materialize_view(&current, &merged.view)?;
@@ -176,6 +178,8 @@ impl Repository {
             next_view: &next,
             message: message.unwrap_or(&commit.message).to_string(),
             reuse: None,
+            time: None,
+            allow_empty: false,
         })?;
         let branch = self.head_branch()?;
         self.update_ref(&branch, Some(id))?;
