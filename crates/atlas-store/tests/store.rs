@@ -63,6 +63,30 @@ fn index_refs_oplog_and_view_cache() {
 }
 
 #[test]
+fn replace_overwrites_existing_blob() {
+    let dir = tempdir().unwrap();
+    let store = ObjectStore::open(dir.path()).unwrap();
+    let id = blob_id(&[1u8; 32], b"hello");
+    store.put_blob(id, b"first").unwrap();
+    store.replace_blob(id, b"second").unwrap();
+    assert_eq!(store.get_blob(id).unwrap(), b"second");
+}
+
+#[test]
+fn disk_format_round_trip() {
+    let dir = tempdir().unwrap();
+    atlas_store::write_disk_format(dir.path()).unwrap();
+    assert_eq!(
+        atlas_store::read_disk_format(dir.path()).unwrap(),
+        Some(atlas_core::DISK_FORMAT)
+    );
+    assert_eq!(
+        atlas_store::ensure_disk_format(dir.path()).unwrap(),
+        atlas_core::DISK_FORMAT
+    );
+}
+
+#[test]
 fn missing_objects_fail_closed() {
     let dir = tempdir().unwrap();
     let store = ObjectStore::open(dir.path()).unwrap();

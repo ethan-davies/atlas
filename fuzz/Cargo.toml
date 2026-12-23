@@ -10,6 +10,9 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 atlas-core = { path = "../crates/atlas-core" }
+atlas-accesslog = { path = "../crates/atlas-accesslog" }
+atlas-policy = { path = "../crates/atlas-policy" }
+atlas-proto = { path = "../crates/atlas-proto" }
 
 [[bin]]
 name = "decode_commit"
@@ -49,6 +52,62 @@ bench = false
 [[bin]]
 name = "decode_op"
 path = "fuzz_targets/decode_op.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_tree"
+path = "fuzz_targets/decode_tree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_pull"
+path = "fuzz_targets/decode_pull.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_ref_log"
+path = "fuzz_targets/decode_ref_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_access_log"
+path = "fuzz_targets/decode_access_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode_token"
+path = "fuzz_targets/decode_token.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_policy"
+path = "fuzz_targets/parse_policy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_format"
+path = "fuzz_targets/parse_format.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "validate_path"
+path = "fuzz_targets/validate_path.rs"
 test = false
 doc = false
 bench = false

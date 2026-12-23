@@ -1,6 +1,6 @@
 # Library decisions
 
-These choices are frozen for the current object format and planned storage and transport work.
+These choices are frozen for the 1.0 object, storage, and transport formats.
 
 ## Encoding and hashing
 

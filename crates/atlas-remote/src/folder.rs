@@ -71,7 +71,7 @@ impl RemoteStore for FolderStore {
         }
         let tmp = path.with_extension("tmp");
         fs::write(&tmp, bytes)?;
-        fs::rename(&tmp, &path)?;
+        atomic_replace(&tmp, &path)?;
         Ok(())
     }
 
@@ -112,7 +112,7 @@ fn collect_keys(
             .strip_prefix(root)
             .map_err(|_| Error::Message("invalid remote path".into()))?;
         let key = rel.to_string_lossy().replace('\\', "/");
-        if key == "lock" || key.ends_with(".tmp") {
+        if key == "lock" || key == "FORMAT" || key.ends_with(".tmp") {
             continue;
         }
         if prefix.is_empty() || key.starts_with(prefix) {
@@ -120,4 +120,20 @@ fn collect_keys(
         }
     }
     Ok(())
+}
+
+fn atomic_replace(tmp: &Path, dest: &Path) -> Result<(), Error> {
+    match fs::rename(tmp, dest) {
+        Ok(()) => Ok(()),
+        Err(_) if dest.exists() => {
+            if dest.is_dir() {
+                fs::remove_dir_all(dest)?;
+            } else {
+                fs::remove_file(dest)?;
+            }
+            fs::rename(tmp, dest)?;
+            Ok(())
+        }
+        Err(err) => Err(err.into()),
+    }
 }

@@ -73,6 +73,7 @@ impl Repository {
         fs::create_dir_all(dest)?;
         let atlas_dir = dest.join(ATLAS_DIR);
         fs::create_dir_all(atlas_dir.join("keyring"))?;
+        atlas_store::write_disk_format(&atlas_dir)?;
         let store = ObjectStore::open(&atlas_dir)?;
         let index = Index::open(&atlas_dir.join("index.sqlite"))?;
         let keyring = Keyring::create(&atlas_dir.join("keyring"))?;
@@ -105,6 +106,7 @@ impl Repository {
             )?;
         } else {
             let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
+            check_remote_format(remote.as_ref())?;
             apply_remote_snapshot(
                 dest,
                 &store,
@@ -149,6 +151,7 @@ fn fetch_into(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(),
         return super::server::fetch_server(repo, remote_name, url);
     }
     let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
+    check_remote_format(remote.as_ref())?;
     apply_remote_snapshot(
         &repo.shared_root,
         &repo.store,
@@ -294,6 +297,7 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
         return super::server::push_server(repo, url);
     }
     let remote = open_remote(url).map_err(|err| Error::Message(err.to_string()))?;
+    check_remote_format(remote.as_ref())?;
     let _lock = match parse_remote_url(url).map_err(|err| Error::Message(err.to_string()))? {
         RemoteUrl::Folder(path) => Some(
             FolderStore::open(&path)
@@ -386,10 +390,31 @@ fn push_from(repo: &mut Repository, remote_name: &str, url: &str) -> Result<(), 
             &hex::encode(repo.access.state.tip),
         )?;
     }
+    write_remote_format(remote.as_ref())?;
     Ok(())
 }
 
-fn check_access_rollback(
+fn check_remote_format(remote: &dyn RemoteStore) -> Result<(), Error> {
+    if !remote.exists("FORMAT").unwrap_or(false) {
+        return Ok(());
+    }
+    let bytes = remote.get("FORMAT")?;
+    let version =
+        atlas_core::parse_format(&bytes).map_err(|err| Error::Message(err.to_string()))?;
+    if version != atlas_core::DISK_FORMAT {
+        return Err(Error::Message(format!(
+            "unsupported remote format {version}"
+        )));
+    }
+    Ok(())
+}
+
+fn write_remote_format(remote: &dyn RemoteStore) -> Result<(), Error> {
+    remote.put("FORMAT", &atlas_core::format_bytes(atlas_core::DISK_FORMAT))?;
+    Ok(())
+}
+
+pub(crate) fn check_access_rollback(
     index: &Index,
     remote_name: &str,
     entries: &[atlas_accesslog::AccessEntry],

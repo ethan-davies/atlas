@@ -97,7 +97,29 @@ impl Index {
         )?;
         let index = Self { conn };
         index.ensure_column("view_cache", "conflicts", "TEXT NOT NULL DEFAULT '[]'")?;
+        index.ensure_schema()?;
         Ok(index)
+    }
+
+    fn ensure_schema(&self) -> Result<(), Error> {
+        match self.get_meta("schema_version")? {
+            Some(value) => {
+                let version: u16 = value
+                    .parse()
+                    .map_err(|_| Error::Index(format!("invalid index schema version {value}")))?;
+                if version > atlas_core::INDEX_SCHEMA {
+                    return Err(Error::Index(format!("unsupported index schema {version}")));
+                }
+                if version < atlas_core::INDEX_SCHEMA {
+                    self.set_meta("schema_version", &atlas_core::INDEX_SCHEMA.to_string())?;
+                }
+                Ok(())
+            }
+            None => {
+                self.set_meta("schema_version", &atlas_core::INDEX_SCHEMA.to_string())?;
+                Ok(())
+            }
+        }
     }
 
     fn ensure_column(&self, table: &str, column: &str, decl: &str) -> Result<(), Error> {

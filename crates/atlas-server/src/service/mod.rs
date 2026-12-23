@@ -46,6 +46,9 @@ pub struct AtlasService {
 
 impl AtlasService {
     pub fn new(config: ServerConfig, identity: ServerIdentity) -> Result<Self, Error> {
+        std::fs::create_dir_all(&config.data_dir)?;
+        atlas_store::ensure_disk_format(&config.data_dir)
+            .map_err(|err| Error::Message(err.to_string()))?;
         std::fs::create_dir_all(config.data_dir.join("repos"))?;
         std::fs::create_dir_all(config.data_dir.join("meta"))?;
         let limiter = RateLimiter::open(
@@ -62,6 +65,7 @@ impl AtlasService {
         } else {
             let key = crate::config::random_bytes::<32>()?;
             std::fs::write(&etag_path, key)?;
+            atlas_store::restrict_file(&etag_path)?;
             key
         };
         let identity = Arc::new(identity);

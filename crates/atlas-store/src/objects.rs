@@ -280,7 +280,7 @@ impl ObjectStore {
             file.write_all(bytes)?;
             file.sync_all()?;
         }
-        match fs::rename(&tmp, &path) {
+        match crate::fs::atomic_replace(&tmp, &path) {
             Ok(()) => Ok(()),
             Err(_) if path.exists() => {
                 let _ = fs::remove_file(&tmp);
@@ -304,7 +304,7 @@ impl ObjectStore {
             file.write_all(bytes)?;
             file.sync_all()?;
         }
-        fs::rename(&tmp, &path)?;
+        crate::fs::atomic_replace(&tmp, &path)?;
         Ok(())
     }
 }

@@ -32,6 +32,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     Init,
+    Migrate,
     Clone {
         url: String,
         dir: Option<String>,

@@ -29,6 +29,7 @@ pub struct PrincipalKeys {
 impl Keyring {
     pub fn create(dir: &Path) -> Result<Self, Error> {
         fs::create_dir_all(dir)?;
+        crate::config::restrict_directory(dir)?;
         let master = random_bytes::<MASTER_LEN>()?;
         let path = dir.join("master.key");
         fs::write(&path, master)?;
@@ -55,6 +56,7 @@ impl Keyring {
         let id = atlas_core::principal_id(public.as_bytes());
         let dir = self.dir.join(id.to_string());
         fs::create_dir_all(&dir)?;
+        crate::config::restrict_directory(&dir)?;
         let sealed = seal_bytes(&self.master, secret.as_bytes())?;
         let path = dir.join("signing.sealed");
         fs::write(&path, sealed)?;

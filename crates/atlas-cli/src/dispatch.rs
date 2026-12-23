@@ -31,6 +31,29 @@ pub fn run() -> Result<(), String> {
             ok(json_mode, "init", "initialized empty atlas repository");
             Ok(())
         }
+        Command::Migrate => {
+            let cwd = env::current_dir().map_err(|err| err.to_string())?;
+            let root = Repository::discover(&cwd).map_err(|err| err.to_string())?;
+            let report = atlas_repo::migrate_repository(&root.join(".atlas"))
+                .map_err(|err| err.to_string())?;
+            emit(
+                json_mode,
+                json!({
+                    "ok": true,
+                    "command": "migrate",
+                    "disk_format": report.disk_format,
+                    "index_schema": report.index_schema,
+                    "wrote_format": report.wrote_format,
+                }),
+                || {
+                    println!(
+                        "repository format {}, index schema {}",
+                        report.disk_format, report.index_schema
+                    );
+                },
+            );
+            Ok(())
+        }
         Command::Clone { url, dir, identity } => {
             let dest = match dir {
                 Some(dir) => std::path::PathBuf::from(dir),

@@ -34,3 +34,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - run: cargo install cargo-fuzz --locked
       - run: cargo fuzz build
+      - run: bash fuzz/run-campaign.sh 10
+
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo run -p atlas-bench --release -- --files 400 --commits 4 --scopes 3 --seed 1

@@ -139,6 +139,7 @@ async fn apply_server_snapshot(
         .map_err(|err| Error::Message(err.to_string()))?;
     let entries = decode_log(&synced.access_log)?;
     let state = verify_and_replay(&entries)?;
+    crate::repo::remote::check_access_rollback(index, remote_name, &entries, state.tip)?;
     fs::write(atlas_dir.join("access.log"), &synced.access_log)?;
     if !synced.policy.is_empty() {
         store_policy(&atlas_dir, &synced.policy)?;
@@ -177,9 +178,11 @@ async fn apply_server_snapshot(
         let Some(scope_keys) = keys.get(&scope_id).or_else(|| keys.get(&sealed.scope_id)) else {
             continue;
         };
-        if let Ok(plain) = crate::seal::open_layer(store, scope_keys, commitment) {
-            blob_ids.extend(layer_blob_ids(&plain));
+        if scope_keys.epoch_key_for(sealed.epoch).is_none() {
+            continue;
         }
+        let plain = crate::seal::open_layer(store, scope_keys, commitment)?;
+        blob_ids.extend(layer_blob_ids(&plain));
     }
     if !blob_ids.is_empty() {
         let blobs = client

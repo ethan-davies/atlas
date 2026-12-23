@@ -144,6 +144,7 @@ impl Repository {
         }
         fs::create_dir_all(root)?;
         fs::create_dir_all(atlas_dir.join("keyring"))?;
+        atlas_store::write_disk_format(&atlas_dir)?;
         let store = ObjectStore::open(&atlas_dir)?;
         let index = Index::open(&atlas_dir.join("index.sqlite"))?;
         let keyring = Keyring::create(&atlas_dir.join("keyring"))?;
@@ -197,6 +198,7 @@ impl Repository {
         let layout = resolve_layout(root)?;
         let atlas_dir = layout.shared_root.join(ATLAS_DIR);
         let local_atlas = layout.work_root.join(ATLAS_DIR);
+        crate::migrate::ensure_repository_format(&atlas_dir)?;
         let config = Config::load(&atlas_dir.join("config.toml"))?;
         let keyring = Keyring::open(&atlas_dir.join("keyring"))?;
         let index = Index::open(&local_atlas.join("index.sqlite"))?;

@@ -8,6 +8,23 @@ use crate::error::Error;
 use crate::identity::ServerIdentity;
 use crate::repo::HostedRepo;
 
+pub fn schedule_publish(
+    repo: &HostedRepo,
+    author: atlas_core::PrincipalId,
+    scope_id: ScopeId,
+    time: i64,
+    publisher: atlas_core::PrincipalId,
+) -> Result<Vec<u8>, Error> {
+    let _ = (scope_id, time, publisher);
+    let state = repo.access_state()?;
+    if !state.is_admin(author) {
+        return Err(Error::Unauthorized);
+    }
+    Err(Error::Message(
+        "schedule publish must be recorded in a signed access log and pushed".into(),
+    ))
+}
+
 pub fn publish_scope(
     repo: &HostedRepo,
     identity: &ServerIdentity,

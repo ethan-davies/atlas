@@ -121,6 +121,7 @@ pub fn materialize(
     target: &[TreeEntry],
     mut blob_bytes: impl FnMut(&TreeEntry) -> Result<Vec<u8>, Error>,
 ) -> Result<(), Error> {
+    crate::platform::reject_tree_case_collisions(root, target)?;
     let current_map = tree_map(current);
     let target_map = tree_map(target);
 

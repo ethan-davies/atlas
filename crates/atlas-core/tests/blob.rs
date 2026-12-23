@@ -24,6 +24,10 @@ fn rejects_invalid_paths() {
     assert!(validate_path("a/../b").is_err());
     assert!(validate_path(".atlas/config.toml").is_err());
     assert!(validate_path("a\\b").is_err());
+    assert!(validate_path("con").is_err());
+    assert!(validate_path("aux.txt").is_err());
+    assert!(validate_path("file.").is_err());
+    assert!(validate_path("a:b").is_err());
 }
 
 #[test]

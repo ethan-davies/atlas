@@ -25,6 +25,10 @@ pub fn scan_working_copy(
         .iter()
         .map(|entry| (entry.path.clone(), entry.file_id))
         .collect();
+    let previous_modes: BTreeMap<_, _> = previous
+        .iter()
+        .map(|entry| (entry.path.clone(), entry.mode))
+        .collect();
     let mut files = Vec::new();
     let walker = WalkBuilder::new(root)
         .hidden(false)
@@ -68,15 +72,19 @@ pub fn scan_working_copy(
             .copied()
             .or_else(|| destination_id(renames, &repo_path))
             .unwrap_or(random_file_id()?);
+        let detected = file_mode(&metadata);
+        let mode =
+            crate::platform::preserved_mode(previous_modes.get(&repo_path).copied(), detected);
         files.push(ScannedFile {
             path: repo_path,
             file_id,
-            mode: file_mode(&metadata),
+            mode,
             bytes,
         });
     }
 
     files.sort_by(|a, b| a.path.cmp(&b.path));
+    crate::platform::reject_case_collisions(root, files.iter().map(|file| file.path.clone()))?;
     Ok(files)
 }
 

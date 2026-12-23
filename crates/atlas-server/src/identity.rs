@@ -17,6 +17,7 @@ impl ServerIdentity {
     pub fn load_or_create(path: &Path) -> Result<Self, Error> {
         let secret = if path.exists() {
             let bytes = fs::read(path)?;
+            restrict(path)?;
             let array: [u8; 32] = bytes
                 .try_into()
                 .map_err(|_| Error::Message("server key must be 32 bytes".into()))?;
@@ -44,14 +45,6 @@ impl ServerIdentity {
 }
 
 fn restrict(path: &Path) -> Result<(), Error> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
+    atlas_store::restrict_file(path)?;
     Ok(())
 }

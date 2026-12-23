@@ -2,7 +2,7 @@ use atlas_api::*;
 use tonic::{Request, Response, Status};
 
 use crate::error::Error;
-use crate::publish::publish_scope;
+use crate::publish::{publish_scope, schedule_publish as record_schedule};
 
 use crate::service::AtlasService;
 
@@ -50,11 +50,15 @@ impl AtlasService {
             crate::ext::HookDecision::Deny(_) => return Err(Self::map(Error::NotFound)),
             crate::ext::HookDecision::Allow => {}
         }
-        self.events
-            .emit(&request.repo, "publish.scheduled", request.scope_id.clone());
-        Ok(Response::new(SchedulePublishResponse {
-            access_log: repo.access_bytes().map_err(Self::map)?,
-        }))
+        let scope = atlas_core::ScopeId::try_from_slice(&request.scope_id)
+            .map_err(|_| Error::NotFound)
+            .map_err(Self::map)?;
+        let publisher = atlas_core::PrincipalId::try_from_slice(&request.publisher)
+            .map_err(|_| Error::NotFound)
+            .map_err(Self::map)?;
+        let access_log = record_schedule(&repo, session.principal, scope, request.time, publisher)
+            .map_err(Self::map)?;
+        Ok(Response::new(SchedulePublishResponse { access_log }))
     }
 
     pub(crate) async fn list_secrets(

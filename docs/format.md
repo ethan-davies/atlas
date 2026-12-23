@@ -1,4 +1,6 @@
-# Object format v1
+# Format specification v1
+
+This is the published 1.0 format specification. Object format, on-disk layout, index schema, and wire protocol described here are frozen at version 1. Readers must accept version 1. Writers must emit version 1. A newer version is refused.
 
 Objects are encoded as RFC 8949 §4.2.1 deterministic CBOR maps with unsigned integer keys. Decoding rejects trailing bytes, non-canonical encodings, unknown keys, and unknown versions.
 
@@ -37,7 +39,7 @@ Commit layers are sorted by scope ID.
 
 ## Paths
 
-Repository paths use `/`, are relative, and reject empty, `.`, `..`, `.atlas`, and `.git` components.
+Repository paths use `/`, are relative, and reject empty, `.`, `..`, `.atlas`, and `.git` components. Components also reject trailing dots or spaces, ASCII control bytes, `<>:"|?*`, and Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `CLOCK$`, `COM1`–`COM9`, `LPT1`–`LPT9`), including those names with an extension.
 
 ## Common keys
 
@@ -218,10 +220,46 @@ Each ref has a signed log of frames: a 4-byte big-endian length followed by a ca
 
 Entry hash is `BLAKE3("atlas/ref-entry/v1" || canonical(entry without signature))`. The signature is Ed25519 over that hash. `prev` of seq 0 is 32 zero bytes.
 
+## On-disk layout
+
+A repository stores format version 1 in `.atlas/FORMAT` as a decimal integer followed by a newline. Missing `FORMAT` files are treated as version 1 and rewritten on open or `atlas migrate`.
+
+```
+.atlas/
+  FORMAT            decimal disk format, currently 1
+  store/            loose content-addressed objects
+  index.sqlite      refs, ref logs, oplog, view caches, schema_version = 1
+  keyring/          master.key and per-principal sealed signing keys
+  access.log        local copy of the access log
+  policy.toml       current policy source
+  config.toml
+  secrets.sealed    optional sealed secret catalog
+```
+
+Object files live at `store/{blobs,layers,commits,trees,prs,comments}/<id[0:2]>/<id[2:]>`. Writes go to a `.tmp` sibling and then replace the destination.
+
+`index.sqlite` records `schema_version` in `meta`. Readers refuse a schema newer than 1.
+
+Keyring files:
+
+- `keyring/master.key`: 32 raw bytes
+- `keyring/<principal-id>/signing.sealed`: 24-byte nonce followed by XChaCha20-Poly1305 ciphertext of the 32-byte Ed25519 secret, using a key derived from the master key with context `atlas/keyring/v1`
+
+Capability tokens are canonical CBOR maps, version 1, signed over `atlas/capability/v1`.
+
+## Server layout
+
+`atlasd` data directories store `FORMAT` version 1 at the root, `server.key`, `repos/`, and `meta/` (sessions, audit log, webhooks, ETag key).
+
+## Wire format
+
+The public API is package `atlas.v1` in `crates/atlas-api/proto/atlas/v1/atlas.proto`. The frozen snapshot is `crates/atlas-api/schema/atlas.v1.proto`. HTTP/JSON uses `/v1/<rpc_name>`. The OpenAPI snapshot is `crates/atlas-api/schema/atlas.v1.openapi.json`. Wire format version is 1. Compatible changes within this version are additive.
+
 ## Remote layout
 
 A dumb remote stores:
 
+- `FORMAT` decimal disk format, currently 1 (missing files are accepted as version 1)
 - `access.log`
 - `policy/<policy_ref>`
 - `store/{blobs,layers,commits,trees}/...`

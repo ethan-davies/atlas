@@ -36,6 +36,10 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    Migrate {
+        #[arg(long, default_value = "atlasd-data")]
+        data: PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
@@ -93,6 +97,11 @@ async fn run() -> Result<(), String> {
                 ..ServerConfig::default()
             };
             atlas_server::backup(&config, &out).map_err(|err| err.to_string())
+        }
+        Command::Migrate { data } => {
+            let version = atlas_server::migrate(&data).map_err(|err| err.to_string())?;
+            println!("server format {version}");
+            Ok(())
         }
     }
 }

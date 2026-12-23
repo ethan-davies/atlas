@@ -190,3 +190,8 @@ pub async fn serve(config: ServerConfig) -> Result<(), Error> {
 pub fn backup(config: &ServerConfig, destination: &std::path::Path) -> Result<(), Error> {
     backup::backup_dir(&config.data_dir, destination)
 }
+
+pub fn migrate(data_dir: &std::path::Path) -> Result<u16, Error> {
+    std::fs::create_dir_all(data_dir)?;
+    atlas_store::ensure_disk_format(data_dir).map_err(|err| Error::Message(err.to_string()))
+}

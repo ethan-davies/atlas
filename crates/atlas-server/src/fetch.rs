@@ -166,9 +166,11 @@ fn hidden_blob_ids(
             let Some(scope_keys) = keys.get(&scope).or_else(|| keys.get(&sealed.scope_id)) else {
                 continue;
             };
-            if let Ok(plain) = open_layer(&repo.store, scope_keys, layer_ref.commitment) {
-                blobs.extend(layer_blobs(&plain));
+            if scope_keys.epoch_key_for(sealed.epoch).is_none() {
+                continue;
             }
+            let plain = open_layer(&repo.store, scope_keys, layer_ref.commitment)?;
+            blobs.extend(layer_blobs(&plain));
         }
     }
     Ok(blobs)

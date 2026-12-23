@@ -53,14 +53,11 @@ pub fn parse_id<const N: usize>(hex: &str) -> Result<[u8; N], Error> {
 }
 
 pub fn restrict_permissions(path: &Path) -> Result<(), Error> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-    }
+    atlas_store::restrict_file(path)?;
+    Ok(())
+}
+
+pub fn restrict_directory(path: &Path) -> Result<(), Error> {
+    atlas_store::restrict_dir(path)?;
     Ok(())
 }

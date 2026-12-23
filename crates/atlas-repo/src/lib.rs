@@ -11,6 +11,8 @@ pub mod identity;
 pub mod keyring;
 pub mod lifecycle;
 pub mod merge;
+pub mod migrate;
+pub mod platform;
 pub mod pr;
 pub mod rand;
 pub mod rebase;
@@ -30,6 +32,7 @@ pub use atlas_diff::{ChangeKind, PathChange};
 pub use bisect::BisectStatus;
 pub use blame::BlameLine;
 pub use error::Error;
+pub use migrate::{MigrateReport, migrate_repository, migrate_server};
 pub use repo::{
     BranchInfo, ExportView, GitExportCommit, GitExportSnapshot, GitFile, GitImportCommit,
     GroupInfo, ImportMapping, LogEntry, OpInfo, OpenOptions, PrincipalInfo, PullCommentInfo,
